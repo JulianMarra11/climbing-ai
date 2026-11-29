@@ -1,0 +1,15 @@
+# Pose tracking and video
+mediapipe==1.2.3
+# MediaPipe depends on the contrib build; installing opencv-python too clashes over cv2.
+opencv-contrib-python==5.1.0.95
+
+# Hold labeler
+pillow==13.0.0
+
+# Backend
+fastapi==0.165.0
+uvicorn==0.55.0
+
+# Tests
+pytest==9.2.0
+httpx==0.29.0
