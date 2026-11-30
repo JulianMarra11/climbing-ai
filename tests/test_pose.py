@@ -1,0 +1,64 @@
+from collections import deque
+
+import numpy as np
+
+from climbing.overlay import draw_pose
+from climbing.pose import Landmark, PoseFrame
+
+LEFT_HIP, RIGHT_HIP = 23, 24
+
+
+def make_pose(left_hip, right_hip, hip_visibility=1.0):
+    """33 landmarks in the middle of the frame, with the hips placed where we ask."""
+    marks = [Landmark(x=0.5, y=0.5, z=0.0, visibility=1.0, presence=1.0)] * 33
+    marks[LEFT_HIP] = Landmark(*left_hip, z=0.0, visibility=hip_visibility, presence=1.0)
+    marks[RIGHT_HIP] = Landmark(*right_hip, z=0.0, visibility=hip_visibility, presence=1.0)
+    return marks
+
+
+def test_to_dict_without_climber():
+    # Arrange: build the input
+    pose = PoseFrame(index=3, t_ms=100, landmarks=None)
+    # Act: call the thing you're testing
+    result = pose.to_dict()
+    # Assert: check the output is exactly what you expect
+    assert result == {"index": 3, "t_ms": 100, "landmarks": None}
+
+
+def test_to_dict_with_landmarks():
+    # Every field gets a different value, so swapping two fields would fail the test.
+    pose = PoseFrame(index=0, t_ms=33, landmarks=[
+        Landmark(x=0.1, y=0.2, z=0.3, visibility=0.9, presence=0.8),
+        Landmark(x=0.4, y=0.5, z=0.6, visibility=0.7, presence=0.6),
+    ])
+
+    result = pose.to_dict()
+
+    assert result == {"index": 0, "t_ms": 33, "landmarks": [
+        {"x": 0.1, "y": 0.2, "z": 0.3, "visibility": 0.9, "presence": 0.8},
+        {"x": 0.4, "y": 0.5, "z": 0.6, "visibility": 0.7, "presence": 0.6},
+    ]}
+
+
+def test_draw_pose_adds_hip_midpoint_to_trail():
+    image = np.zeros((100, 100, 3), np.uint8)  # 100 x 100 black image
+    trail = deque()
+    marks = make_pose(left_hip=(0.4, 0.5), right_hip=(0.6, 0.5))
+
+    draw_pose(image, marks, trail)
+
+    # Hips land on pixels (40, 50) and (60, 50); halfway between is (50, 50).
+    assert list(trail) == [(50, 50)]
+    assert image.any()  # something was drawn
+
+
+def test_draw_pose_clears_trail_when_hips_hidden():
+    image = np.zeros((100, 100, 3), np.uint8)
+    trail = deque([(10, 10)])  # a trail left over from earlier frames
+    marks = make_pose(left_hip=(0.4, 0.5), right_hip=(0.6, 0.5), hip_visibility=0.1)
+
+    draw_pose(image, marks, trail)
+
+    # Visibility 0.1 is below the 0.5 cut-off, so the hips are ignored
+    # and the trail restarts instead of jumping across the gap.
+    assert list(trail) == []
