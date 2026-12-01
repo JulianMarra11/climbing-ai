@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 import backend.main
 from backend.main import app
+from climbing.pose import VideoError
 
 client = TestClient(app)
 
@@ -61,3 +62,46 @@ def test_analyze_requires_a_video():
     response = client.post("/analyze")
 
     assert response.status_code == 422
+
+
+def fail_if_called(path):
+    raise AssertionError("the extractor should not run for a rejected upload")
+
+
+def test_analyze_rejects_non_video_files(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+
+    response = client.post("/analyze", files={"video": ("notes.txt", b"hello", "text/plain")})
+
+    assert response.status_code == 415
+    assert response.json() == {"detail": "Upload a video file (.mp4, .mov or .m4v)."}
+
+
+def test_analyze_accepts_uppercase_extension(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_POSES)
+
+    response = client.post("/analyze", files={"video": ("IMG_0042.MOV", b"fake video", "video/quicktime")})
+
+    assert response.status_code == 200
+
+
+def test_analyze_rejects_videos_over_the_size_limit(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+    monkeypatch.setattr(backend.main, "MAX_UPLOAD_BYTES", 5)  # tiny limit so the test stays fast
+    monkeypatch.setattr(backend.main, "CHUNK_BYTES", 2)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"more than five bytes", "video/mp4")})
+
+    assert response.status_code == 413
+
+
+def test_analyze_reports_unreadable_videos(monkeypatch):
+    def unreadable(path):
+        raise VideoError("Could not read this clip. Try exporting it as an MP4.")
+
+    monkeypatch.setattr(backend.main, "extract_poses", unreadable)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"not really a video", "video/mp4")})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Could not read this clip. Try exporting it as an MP4."}
