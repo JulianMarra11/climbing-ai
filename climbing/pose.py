@@ -12,6 +12,10 @@ import mediapipe as mp
 MODEL = Path(__file__).resolve().parent.parent / "pose_landmarker_lite.task"
 
 
+class VideoError(ValueError):
+    """The video itself can't be used (unreadable, empty). The uploader's problem, not the server's."""
+
+
 class Landmark(NamedTuple):
     """One body point. x and y are fractions (0 to 1) of the frame's width and height."""
     x: float
@@ -54,7 +58,7 @@ def pose_stream(source):
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
         if not cap.isOpened() or not math.isfinite(fps) or fps <= 0:
-            raise ValueError("Could not read this clip. Try exporting it as an MP4.")
+            raise VideoError("Could not read this clip. Try exporting it as an MP4.")
         with vision.PoseLandmarker.create_from_options(options) as detector:
             yield fps, _frames(cap, detector, fps)
     finally:
@@ -85,7 +89,7 @@ def _frames(cap, detector, fps):
         yield image, PoseFrame(index, timestamp, landmarks)
         index += 1
     if index == 0:
-        raise ValueError("The clip contained no readable frames.")
+        raise VideoError("The clip contained no readable frames.")
 
 
 def extract_poses(source):
