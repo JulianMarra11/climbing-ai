@@ -29,7 +29,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt   #
 
 - The owner is a first-year CS student who wants to ship code **and** learn. Explain the why, not just the what.
 - Step by step: make one change, show the diff and explain it, then wait for approval before committing. Never push without being asked.
-- One idea per commit with a short imperative message. Feature branches named `feature/<topic>`, merged into `main` through PRs.
+- One idea per commit with a short imperative message, committed straight to `main`: no feature branches or PRs. CI still runs on every push. Put `Closes #N` in the commit that finishes a roadmap phase.
 - Every feature comes with a test. Test pure functions with fake data; mock MediaPipe instead of needing videos.
 - After finishing a roadmap item, tick its checkbox in the matching roadmap issue.
 
