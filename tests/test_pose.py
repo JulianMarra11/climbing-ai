@@ -40,6 +40,18 @@ def test_to_dict_with_landmarks():
     ]}
 
 
+def test_to_dict_rounds_to_4_decimals():
+    pose = PoseFrame(index=0, t_ms=0, landmarks=[
+        Landmark(x=0.123456789, y=0.98765, z=-0.00001, visibility=0.99999, presence=1.0),
+    ])
+
+    result = pose.to_dict()
+
+    assert result["landmarks"] == [
+        {"x": 0.1235, "y": 0.9877, "z": -0.0, "visibility": 1.0, "presence": 1.0},
+    ]
+
+
 def test_draw_pose_adds_hip_midpoint_to_trail():
     image = np.zeros((100, 100, 3), np.uint8)  # 100 x 100 black image
     trail = deque()

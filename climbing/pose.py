@@ -34,7 +34,10 @@ class PoseFrame:
     def to_dict(self):
         landmarks = None
         if self.landmarks is not None:
-            landmarks = [mark._asdict() for mark in self.landmarks]
+            # 4 decimals is ~0.2 px on a 1080p frame, far finer than MediaPipe's accuracy,
+            # and roughly halves the size of the JSON.
+            landmarks = [{name: round(value, 4) for name, value in mark._asdict().items()}
+                         for mark in self.landmarks]
         return {"index": self.index, "t_ms": self.t_ms, "landmarks": landmarks}
 
 
