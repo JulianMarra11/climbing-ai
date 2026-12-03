@@ -18,8 +18,11 @@ def health():
 
 
 @app.post("/analyze")
-def analyze(video: UploadFile):
-    """Upload a climbing video and get the climber's pose for every frame."""
+def analyze(video: UploadFile, include_poses: bool = False):
+    """Upload a climbing video and get a summary of the climber's pose.
+
+    Set include_poses to also get every frame's landmarks (a few MB for a
+    one-minute clip, which the /docs page struggles to display)."""
     suffix = Path(video.filename or "").suffix.lower()
     if suffix not in VIDEO_TYPES:
         raise HTTPException(415, "Upload a video file (.mp4, .mov or .m4v).")
@@ -36,12 +39,14 @@ def analyze(video: UploadFile):
             raise HTTPException(422, str(error))
     finally:
         path.unlink(missing_ok=True)
-    return {
+    result = {
         "filename": video.filename,
         "frames": len(poses),
         "frames_with_pose": sum(pose["landmarks"] is not None for pose in poses),
-        "poses": poses,
     }
+    if include_poses:
+        result["poses"] = poses
+    return result
 
 
 def _save_upload(video, path):

@@ -29,7 +29,8 @@ def test_analyze_returns_poses(monkeypatch):
     # only for this test. pytest puts the original back afterwards.
     monkeypatch.setattr(backend.main, "extract_poses", fake_extract_poses)
 
-    response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
+    response = client.post("/analyze", params={"include_poses": True},
+                           files={"video": ("climb.mp4", b"fake video", "video/mp4")})
 
     assert response.status_code == 200
     assert response.json() == {
@@ -41,6 +42,15 @@ def test_analyze_returns_poses(monkeypatch):
     assert seen["bytes"] == b"fake video"  # the upload reached the extractor intact
     assert seen["suffix"] == ".mp4"        # extension kept so OpenCV knows the format
     assert not Path(seen["path"]).exists()  # temp file cleaned up
+
+
+def test_analyze_leaves_out_poses_by_default(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_POSES)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
+
+    # Just the summary: small enough for the /docs page to show.
+    assert response.json() == {"filename": "climb.mp4", "frames": 2, "frames_with_pose": 1}
 
 
 def test_analyze_deletes_temp_file_when_extraction_fails(monkeypatch):
