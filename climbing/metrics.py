@@ -38,3 +38,47 @@ def smooth(values, window=5):
         nearby = values[max(0, i - half): i + half + 1]
         result[i] = np.nanmean(nearby)
     return result
+
+
+# Body segments from de Leva (1996), as
+# (start_landmarks, end_landmarks, mass_fraction, com_fraction).
+# start/end are tuples of MediaPipe landmark numbers; two numbers mean "their midpoint".
+# Male values; female ones differ by under a percentage point.
+SEGMENTS = [
+    ((7, 8), (7, 8), 0.0694, 0.0),           # head: centred between the ears
+    ((11, 12), (23, 24), 0.4346, 0.4486),    # trunk: mid-shoulder -> mid-hip
+]
+for _shoulder, _elbow, _wrist, _pinky, _index, _hip, _knee, _ankle, _heel, _toe in [
+    (11, 13, 15, 17, 19, 23, 25, 27, 29, 31),  # left side (odd numbers)
+    (12, 14, 16, 18, 20, 24, 26, 28, 30, 32),  # right side (even numbers)
+]:
+    SEGMENTS += [
+        ((_shoulder,), (_elbow,), 0.0271, 0.5772),      # upper arm
+        ((_elbow,), (_wrist,), 0.0162, 0.4574),         # forearm
+        ((_wrist,), (_pinky, _index), 0.0061, 0.7900),  # hand: wrist -> mid-knuckle
+        ((_hip,), (_knee,), 0.1416, 0.4095),            # thigh
+        ((_knee,), (_ankle,), 0.0433, 0.4459),          # shank
+        ((_heel,), (_toe,), 0.0137, 0.4415),            # foot
+    ]
+
+
+def segment_point(start, end, fraction):
+    """The point `fraction` of the way from start to end (0 = start, 1 = end)."""
+    return start + fraction * (end - start)
+
+
+def centre_of_mass(points):
+    """points: array of shape (33, 2), one (x, y) per landmark, NaN if missing.
+    Returns the body's centre of mass as an array [x, y]."""
+    points = np.asarray(points, dtype=float)
+    weighted_sum = np.zeros(2)
+    total_mass = 0.0
+    for start, end, mass, fraction in SEGMENTS:
+        # A tuple of landmarks means their midpoint; a single landmark is just itself.
+        start_point = points[list(start)].mean(axis=0)
+        end_point = points[list(end)].mean(axis=0)
+        weighted_sum += mass * segment_point(start_point, end_point, fraction)
+        total_mass += mass
+    # Dividing by the total (1.0 up to rounding) keeps the result exact regardless.
+    # Any NaN landmark makes weighted_sum NaN, so a missing body part gives NaN, not a wrong answer.
+    return weighted_sum / total_mass

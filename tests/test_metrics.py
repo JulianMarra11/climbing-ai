@@ -1,6 +1,6 @@
 import numpy as np
 
-from climbing.metrics import fill_gaps, smooth
+from climbing.metrics import SEGMENTS, centre_of_mass, fill_gaps, segment_point, smooth
 
 nan = np.nan  # shorthand so the test data is easy to read
 
@@ -89,3 +89,106 @@ def test_smooth_does_not_modify_its_input():
     smooth(original, window=3)
 
     np.testing.assert_allclose(original, [0, 0, 3, 0, 0])
+
+
+# centre of mass
+
+def standing_pose():
+    """A rough upright climber, facing the camera, as a (33, 2) array of (x, y).
+    Remember image y points down: the head has the smallest y."""
+    points = np.full((33, 2), 0.5)
+    for left, right, y in [
+        (7, 8, 0.10),    # ears
+        (11, 12, 0.20),  # shoulders
+        (13, 14, 0.35),  # elbows
+        (15, 16, 0.50),  # wrists
+        (17, 18, 0.55),  # pinky knuckles
+        (19, 20, 0.55),  # index knuckles
+        (23, 24, 0.55),  # hips
+        (25, 26, 0.75),  # knees
+        (27, 28, 0.95),  # ankles
+        (29, 30, 0.97),  # heels
+        (31, 32, 0.97),  # toes
+    ]:
+        points[left] = (0.45, y)
+        points[right] = (0.55, y)
+    return points
+
+
+def test_segment_point_quarter_way():
+    result = segment_point(np.array([0, 0]), np.array([10, 0]), 0.25)
+
+    np.testing.assert_allclose(result, [2.5, 0])
+
+
+def test_segment_point_ends():
+    start, end = np.array([1, 2]), np.array([3, 6])
+
+    # 0 is the start, 1 is the end: checks the fraction is measured from start.
+    np.testing.assert_allclose(segment_point(start, end, 0), [1, 2])
+    np.testing.assert_allclose(segment_point(start, end, 1), [3, 6])
+
+
+def test_segment_masses_add_up_to_the_whole_body():
+    # Each SEGMENTS entry is (start_landmarks, end_landmarks, mass, com_fraction).
+    total = sum(mass for _start, _end, mass, _fraction in SEGMENTS)
+
+    assert abs(total - 1.0) < 0.001
+
+
+def test_centre_of_mass_of_a_body_squashed_to_one_point():
+    points = np.full((33, 2), [0.3, 0.7])
+
+    np.testing.assert_allclose(centre_of_mass(points), [0.3, 0.7])
+
+
+def test_centre_of_mass_moves_with_the_body():
+    pose = standing_pose()
+
+    before = centre_of_mass(pose)
+    after = centre_of_mass(pose + [0.1, -0.2])
+
+    np.testing.assert_allclose(after - before, [0.1, -0.2], atol=1e-9)
+
+
+def test_centre_of_mass_of_a_symmetric_pose_is_on_the_middle_line():
+    pose = standing_pose()
+
+    # standing_pose mirrors every left landmark onto its right partner around x = 0.5.
+    assert abs(centre_of_mass(pose)[0] - 0.5) < 1e-9
+
+
+def test_centre_of_mass_uses_the_de_leva_numbers():
+    # Everything at (0, 0) except the left knee, moved to (1, 0).
+    points = np.zeros((33, 2))
+    points[25] = (1, 0)
+
+    # Only two segments touch the left knee:
+    #   left thigh  (hip -> knee):   CoM at 0.4095 of the way, so x = 0.4095,     mass 0.1416
+    #   left shank (knee -> ankle):  CoM at 0.4459 of the way, so x = 1 - 0.4459, mass 0.0433
+    expected_x = 0.1416 * 0.4095 + 0.0433 * (1 - 0.4459)
+
+    np.testing.assert_allclose(centre_of_mass(points), [expected_x, 0], rtol=1e-3, atol=1e-9)
+
+
+def test_raising_the_arms_raises_the_centre_of_mass():
+    pose = standing_pose()
+    arms_up = pose.copy()
+    arms_up[13:23, 1] -= 0.4  # elbows, wrists and hands (landmarks 13-22) move up the frame
+
+    # Up the frame means a smaller y.
+    assert centre_of_mass(arms_up)[1] < centre_of_mass(pose)[1]
+
+
+def test_centre_of_mass_is_nan_when_a_needed_landmark_is_missing():
+    pose = standing_pose()
+    pose[25] = nan  # left knee lost
+
+    assert np.isnan(centre_of_mass(pose)).all()
+
+
+def test_centre_of_mass_ignores_landmarks_it_does_not_use():
+    pose = standing_pose()
+    pose[0] = nan  # the nose isn't part of any segment
+
+    assert not np.isnan(centre_of_mass(pose)).any()
