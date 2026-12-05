@@ -82,3 +82,34 @@ def centre_of_mass(points):
     # Dividing by the total (1.0 up to rounding) keeps the result exact regardless.
     # Any NaN landmark makes weighted_sum NaN, so a missing body part gives NaN, not a wrong answer.
     return weighted_sum / total_mass
+
+
+# (shoulder, elbow, wrist) and (hip, knee, ankle), by MediaPipe landmark number.
+JOINTS = {
+    "left_elbow": (11, 13, 15),
+    "right_elbow": (12, 14, 16),
+    "left_knee": (23, 25, 27),
+    "right_knee": (24, 26, 28),
+}
+
+
+def joint_angle(a, b, c):
+    """Angle at b, in degrees, between the limbs b->a and b->c.
+    180 is straight, 90 is a right angle, 0 is fully folded. NaN if unknown."""
+    a, b, c = (np.asarray(p, dtype=float) for p in (a, b, c))
+    upper, lower = a - b, c - b
+    lengths = np.linalg.norm(upper) * np.linalg.norm(lower)
+    if lengths == 0:
+        return np.nan  # a limb with no length has no direction
+    cos_angle = np.dot(upper, lower) / lengths
+    # Rounding can push cos a hair past 1 (e.g. 1.0000000002), and arccos(1.0000000002) is NaN.
+    return float(np.degrees(np.arccos(np.clip(cos_angle, -1, 1))))
+
+
+def limb_angles(points, width, height):
+    """Elbow and knee angles for one frame. points: (33, 2) array of landmark fractions.
+
+    width and height are the frame size in pixels: angles have to be measured
+    in pixels, because a fraction of the width and of the height aren't the same length."""
+    pixels = np.asarray(points, dtype=float) * [width, height]
+    return {name: joint_angle(*pixels[list(joint)]) for name, joint in JOINTS.items()}

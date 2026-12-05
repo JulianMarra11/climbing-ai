@@ -1,6 +1,7 @@
 import numpy as np
 
-from climbing.metrics import SEGMENTS, centre_of_mass, fill_gaps, segment_point, smooth
+from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, joint_angle, limb_angles,
+                              segment_point, smooth)
 
 nan = np.nan  # shorthand so the test data is easy to read
 
@@ -192,3 +193,70 @@ def test_centre_of_mass_ignores_landmarks_it_does_not_use():
     pose[0] = nan  # the nose isn't part of any segment
 
     assert not np.isnan(centre_of_mass(pose)).any()
+
+
+# joint angles
+
+def test_joint_angle_of_a_straight_limb_is_180():
+    assert joint_angle([0, 0], [1, 0], [2, 0]) == 180
+
+
+def test_joint_angle_right_angle():
+    np.testing.assert_allclose(joint_angle([0, 0], [1, 0], [1, 1]), 90)
+
+
+def test_joint_angle_45_degrees():
+    np.testing.assert_allclose(joint_angle([1, 0], [0, 0], [1, 1]), 45)
+
+
+def test_joint_angle_fully_folded_is_0():
+    # Wrist back on top of the shoulder.
+    np.testing.assert_allclose(joint_angle([0, 0], [1, 0], [0, 0]), 0, atol=1e-6)
+
+
+def test_joint_angle_does_not_care_which_end_comes_first():
+    a, b, c = [0.2, 0.1], [0.5, 0.5], [0.9, 0.4]
+
+    np.testing.assert_allclose(joint_angle(a, b, c), joint_angle(c, b, a))
+
+
+def test_joint_angle_is_nan_when_a_point_is_missing():
+    assert np.isnan(joint_angle([0, 0], [nan, nan], [2, 0]))
+
+
+def test_joint_angle_is_nan_for_a_zero_length_limb():
+    # Elbow exactly on the shoulder: there's no direction, so no angle.
+    assert np.isnan(joint_angle([1, 1], [1, 1], [2, 0]))
+
+
+def test_limb_angles_of_a_straight_standing_pose():
+    angles = limb_angles(standing_pose(), width=1000, height=1000)
+
+    assert set(angles) == {"left_elbow", "right_elbow", "left_knee", "right_knee"}
+    for name, angle in angles.items():
+        np.testing.assert_allclose(angle, 180, err_msg=name)
+
+
+def test_limb_angles_sees_a_bent_left_arm():
+    pose = standing_pose()
+    # Left elbow is at (0.45, 0.35) below the shoulder; swing the wrist out sideways.
+    pose[15] = (0.60, 0.35)
+
+    angles = limb_angles(pose, width=1000, height=1000)
+
+    np.testing.assert_allclose(angles["left_elbow"], 90)
+    np.testing.assert_allclose(angles["right_elbow"], 180)
+
+
+def test_limb_angles_measures_in_pixels_not_fractions():
+    # Landmarks are fractions of the frame, but a portrait video is twice as tall as
+    # it is wide, so 0.1 of the height is twice as many pixels as 0.1 of the width.
+    pose = standing_pose()
+    pose[11] = (0.5, 0.4)  # left shoulder
+    pose[13] = (0.5, 0.5)  # left elbow
+    pose[15] = (0.6, 0.6)  # left wrist: 135 degrees if you (wrongly) use fractions
+
+    angles = limb_angles(pose, width=1000, height=2000)
+
+    # In pixels the wrist is 100 px right and 200 px down: 180 - atan(100/200).
+    np.testing.assert_allclose(angles["left_elbow"], 180 - np.degrees(np.arctan(0.5)))
