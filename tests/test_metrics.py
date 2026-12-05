@@ -1,7 +1,7 @@
 import numpy as np
 
-from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, joint_angle, limb_angles,
-                              segment_point, smooth)
+from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, find_pauses, joint_angle, limb_angles,
+                              segment_point, smooth, speeds)
 
 nan = np.nan  # shorthand so the test data is easy to read
 
@@ -260,3 +260,68 @@ def test_limb_angles_measures_in_pixels_not_fractions():
 
     # In pixels the wrist is 100 px right and 200 px down: 180 - atan(100/200).
     np.testing.assert_allclose(angles["left_elbow"], 180 - np.degrees(np.arctan(0.5)))
+
+
+# speed and pauses
+
+def test_speeds_of_a_still_point_are_zero():
+    result = speeds([[5, 5], [5, 5], [5, 5]], fps=30)
+
+    # Frame 0 has no previous frame to compare with, so its speed is unknown.
+    np.testing.assert_allclose(result, [nan, 0, 0])
+
+
+def test_speeds_in_units_per_second():
+    # Each frame moves 3 right and 4 down: 5 units per frame (a 3-4-5 triangle).
+    result = speeds([[0, 0], [3, 4], [6, 8]], fps=10)
+
+    # 5 units per frame x 10 frames per second = 50 units per second.
+    np.testing.assert_allclose(result, [nan, 50, 50])
+
+
+def test_speeds_unknown_around_a_missing_point():
+    result = speeds([[0, 0], [nan, nan], [2, 0], [3, 0]], fps=1)
+
+    # Frames 1 and 2 both need the missing point.
+    np.testing.assert_allclose(result, [nan, nan, nan, 1])
+
+
+FPS = 10  # with min_seconds=0.5, a pause must last at least 5 frames
+
+
+def test_find_pauses_whole_clip_still():
+    assert find_pauses([0.0] * 8, fps=FPS, threshold=1) == [(0, 8)]
+
+
+def test_find_pauses_ignores_a_short_stop():
+    stop_4_frames = [9, 0, 0, 0, 0, 9, 9]
+
+    assert find_pauses(stop_4_frames, fps=FPS, threshold=1) == []
+
+
+def test_find_pauses_counts_a_stop_exactly_min_seconds_long():
+    stop_5_frames = [9, 0, 0, 0, 0, 0, 9]
+
+    # (start, end) works like a slice: frames 1 to 5, stopping before 6.
+    assert find_pauses(stop_5_frames, fps=FPS, threshold=1) == [(1, 6)]
+
+
+def test_find_pauses_finds_each_pause():
+    speeds_ = [0] * 5 + [9] * 3 + [0] * 6
+
+    assert find_pauses(speeds_, fps=FPS, threshold=1) == [(0, 5), (8, 14)]
+
+
+def test_find_pauses_threshold_is_strictly_below():
+    assert find_pauses([1.0] * 8, fps=FPS, threshold=1) == []
+
+
+def test_find_pauses_unknown_speed_breaks_a_pause():
+    # A tracking dropout in the middle: we can't claim the climber was still through it.
+    speeds_ = [0, 0, 0, nan, 0, 0, 0]
+
+    assert find_pauses(speeds_, fps=FPS, threshold=1) == []
+
+
+def test_find_pauses_uses_min_seconds():
+    assert find_pauses([0] * 3 + [9], fps=FPS, threshold=1, min_seconds=0.3) == [(0, 3)]

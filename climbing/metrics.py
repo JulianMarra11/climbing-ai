@@ -113,3 +113,35 @@ def limb_angles(points, width, height):
     in pixels, because a fraction of the width and of the height aren't the same length."""
     pixels = np.asarray(points, dtype=float) * [width, height]
     return {name: joint_angle(*pixels[list(joint)]) for name, joint in JOINTS.items()}
+
+
+def speeds(track, fps):
+    """Speed at each frame of an (n, 2) track of positions, in position units per second.
+
+    Frame i's speed is the distance from frame i - 1, times fps. Frame 0, and any
+    frame next to a missing (NaN) position, is NaN."""
+    track = np.asarray(track, dtype=float)
+    result = np.full(len(track), np.nan)
+    steps = np.linalg.norm(np.diff(track, axis=0), axis=1)  # distance moved between frames
+    result[1:] = steps * fps
+    return result
+
+
+def find_pauses(speeds, fps, threshold, min_seconds=0.5):
+    """Find stretches where speed stays below threshold for at least min_seconds.
+
+    Returns a list of (start, end) frame ranges that work like slices: end is
+    the first frame after the pause. NaN speeds end a pause."""
+    min_frames = round(min_seconds * fps)
+    pauses = []
+    start = None
+    # The extra NaN at the end closes a pause that runs to the end of the clip.
+    for i, speed in enumerate([*speeds, np.nan]):
+        still = speed < threshold  # False for NaN, so unknown speed is never "still"
+        if still and start is None:
+            start = i
+        elif not still and start is not None:
+            if i - start >= min_frames:
+                pauses.append((start, i))
+            start = None
+    return pauses
