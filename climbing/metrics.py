@@ -145,3 +145,23 @@ def find_pauses(speeds, fps, threshold, min_seconds=0.5):
                 pauses.append((start, i))
             start = None
     return pauses
+
+
+def path_length(track):
+    """Total distance travelled along an (n, 2) track. Missing (NaN) points are
+    skipped, so a gap counts as a straight jump between the points either side."""
+    track = np.asarray(track, dtype=float)
+    known = track[~np.isnan(track).any(axis=1)]
+    return float(np.linalg.norm(np.diff(known, axis=0), axis=1).sum())
+
+
+def path_efficiency(track):
+    """Straight-line distance from the first to the last known point, divided by
+    the distance actually travelled. 1 is perfectly direct; lower means wasted
+    movement. NaN if the track never moves."""
+    track = np.asarray(track, dtype=float)
+    known = track[~np.isnan(track).any(axis=1)]
+    travelled = path_length(known)
+    if travelled == 0:
+        return np.nan
+    return float(np.linalg.norm(known[-1] - known[0]) / travelled)

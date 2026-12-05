@@ -1,7 +1,7 @@
 import numpy as np
 
 from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, find_pauses, joint_angle, limb_angles,
-                              segment_point, smooth, speeds)
+                              path_efficiency, path_length, segment_point, smooth, speeds)
 
 nan = np.nan  # shorthand so the test data is easy to read
 
@@ -325,3 +325,45 @@ def test_find_pauses_unknown_speed_breaks_a_pause():
 
 def test_find_pauses_uses_min_seconds():
     assert find_pauses([0] * 3 + [9], fps=FPS, threshold=1, min_seconds=0.3) == [(0, 3)]
+
+
+# path efficiency
+
+def test_path_length_adds_up_each_step():
+    # 5 (a 3-4-5 triangle) then 10 straight down.
+    assert path_length([[0, 0], [3, 4], [3, 14]]) == 15
+
+
+def test_path_length_joins_across_missing_points():
+    # Tracking dropped out in the middle: count the straight jump across the gap.
+    assert path_length([[0, 0], [nan, nan], [3, 4]]) == 5
+
+
+def test_path_length_of_a_single_point_is_0():
+    assert path_length([[1, 1], [nan, nan]]) == 0
+
+
+def test_path_efficiency_of_a_straight_line_is_1():
+    np.testing.assert_allclose(path_efficiency([[0, 0], [1, 1], [2, 2], [5, 5]]), 1)
+
+
+def test_path_efficiency_of_a_detour():
+    # Over 3 then up 4 is 7 travelled, but the start and end are only 5 apart.
+    np.testing.assert_allclose(path_efficiency([[0, 0], [3, 0], [3, 4]]), 5 / 7)
+
+
+def test_path_efficiency_zigzag_is_worse_than_straight():
+    straight = [[0, 0], [0, 1], [0, 2], [0, 3]]
+    zigzag = [[0, 0], [1, 1], [-1, 2], [0, 3]]
+
+    assert path_efficiency(zigzag) < path_efficiency(straight)
+
+
+def test_path_efficiency_of_a_round_trip_is_0():
+    # Climbed up and back down to the start: lots of movement, no progress.
+    np.testing.assert_allclose(path_efficiency([[0, 0], [0, 5], [0, 0]]), 0)
+
+
+def test_path_efficiency_is_nan_when_nothing_moved():
+    # 0 / 0: no path to judge.
+    assert np.isnan(path_efficiency([[2, 2], [2, 2], [2, 2]]))
