@@ -4,6 +4,7 @@ from tempfile import NamedTemporaryFile
 from fastapi import FastAPI, HTTPException, UploadFile
 
 from climbing.pose import VideoError, extract_poses
+from climbing.summary import summarize
 
 app = FastAPI(title="Climbing AI")
 
@@ -19,7 +20,7 @@ def health():
 
 @app.post("/analyze")
 def analyze(video: UploadFile, include_poses: bool = False):
-    """Upload a climbing video and get a summary of the climber's pose.
+    """Upload a climbing video and get coaching metrics for the climb.
 
     Set include_poses to also get every frame's landmarks (a few MB for a
     one-minute clip, which the /docs page struggles to display)."""
@@ -44,6 +45,7 @@ def analyze(video: UploadFile, include_poses: bool = False):
         "filename": video.filename,
         "frames": len(poses),
         "frames_with_pose": sum(pose["landmarks"] is not None for pose in poses),
+        "metrics": summarize(clip),
     }
     if include_poses:
         result["poses"] = poses

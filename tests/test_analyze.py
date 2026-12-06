@@ -53,6 +53,22 @@ def test_analyze_leaves_out_poses_by_default(monkeypatch):
     assert "poses" not in response.json()
 
 
+def test_analyze_returns_metrics_for_the_clip(monkeypatch):
+    seen = {}
+
+    def fake_summarize(clip):
+        seen["clip"] = clip
+        return {"path_efficiency": 0.5}
+
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "summarize", fake_summarize)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
+
+    assert seen["clip"] is FAKE_CLIP  # the whole clip, so fps and frame size come along
+    assert response.json()["metrics"] == {"path_efficiency": 0.5}
+
+
 def test_analyze_deletes_temp_file_when_extraction_fails(monkeypatch):
     seen = {}
 
