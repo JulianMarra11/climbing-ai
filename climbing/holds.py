@@ -16,20 +16,30 @@ class Hold(NamedTuple):
 
 def load_holds(path, frame_size):
     """Read a <frame>.holds.json file and return its holds as a list of Hold.
+    See parse_holds for frame_size and errors."""
+    return parse_holds(json.loads(Path(path).read_text(encoding="utf-8")), frame_size)
+
+
+def parse_holds(data, frame_size):
+    """Holds from the already-decoded JSON of a labels file (e.g. an upload).
 
     frame_size is (width, height) in pixels of the video the labels will be used
     with, e.g. extract_poses()["width"] and ["height"]. Labels drawn on an image
-    of another size would land in the wrong place, so that raises ValueError.
+    of another size would land in the wrong place, so that raises ValueError,
+    as does anything that isn't shaped like a hold_labeler.py file.
     """
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
     width, height = frame_size
-    if list(data["image_size"]) != [width, height]:
-        raise ValueError(
-            f"These labels were drawn on a {data['image_size'][0]}x{data['image_size'][1]} "
-            f"image but the video is {width}x{height}. Label a frame from this video.")
-    holds = []
-    for hold in data["holds"]:
-        left, top, right, bottom = hold["box_xyxy"]
-        holds.append(Hold(hold["type"], left / width, top / height,
-                          right / width, bottom / height))
+    try:
+        image_size = list(data["image_size"])
+        holds = []
+        for hold in data["holds"]:
+            left, top, right, bottom = hold["box_xyxy"]  # ValueError if not exactly 4
+            holds.append(Hold(hold["type"], left / width, top / height,
+                              right / width, bottom / height))  # TypeError if not numbers
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("This isn't a hold labels file from hold_labeler.py.") from None
+    if image_size != [width, height]:
+        drawn_on = "x".join(str(value) for value in image_size)
+        raise ValueError(f"These labels were drawn on a {drawn_on} image but the video "
+                         f"is {width}x{height}. Label a frame from this video.")
     return holds

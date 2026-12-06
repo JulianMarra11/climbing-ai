@@ -1,8 +1,11 @@
 """Turn a clip's per-frame poses into a handful of coaching numbers."""
 import numpy as np
 
-from climbing.metrics import (centre_of_mass, fill_gaps, find_pauses, limb_angles,
+from climbing.balance import balance_offsets
+from climbing.contacts import limb_contacts
+from climbing.metrics import (centre_of_mass, climber_height, fill_gaps, find_pauses, limb_angles,
                               path_efficiency, smooth, speeds)
+from climbing.moves import move_sequence
 
 # Keep MediaPipe's guesses for hidden points (a foot behind a leg, say). The centre of
 # mass needs every point, and dropping the whole frame whenever one is hidden lost
@@ -10,6 +13,7 @@ from climbing.metrics import (centre_of_mass, fill_gaps, find_pauses, limb_angle
 MIN_VISIBILITY = 0.0
 PAUSE_SPEED = 0.25    # torso lengths per second; slower than this counts as still
 STRAIGHT_ARM = 150    # degrees; an elbow at least this open counts as a straight arm
+OFF_BALANCE = 0.05    # of climber height; centre of mass further than this beside the holds
 
 SHOULDERS, HIPS = [11, 12], [23, 24]
 
@@ -66,6 +70,30 @@ def summarize(clip):
         "time_paused_s": _number(sum(end - start for start, end in pauses) / fps, 2),
         "straight_arm_share": {side: _number(_share(angles >= STRAIGHT_ARM, angles), 3)
                                for side, angles in elbows.items()},
+    }
+
+
+def summarize_route(clip, holds):
+    """Moves and balance for a clip from extract_poses on a wall labelled with holds
+    (from parse_holds). Holds are referred to by their index in that list."""
+    fps, width, height = clip["fps"], clip["width"], clip["height"]
+    points = clean_points(poses_to_points(clip["poses"]))
+    body_height = climber_height(points, width, height)
+    contacts = limb_contacts(points, holds, fps)
+    moves = move_sequence(contacts, holds, width, height, body_height)
+    offsets = balance_offsets(points, contacts, holds, width, height, body_height)
+    return {
+        "climber_height_px": _number(body_height, 1),
+        "moves": [{"limb": move["limb"],
+                   "hold": move["hold"],
+                   "hold_type": holds[move["hold"]].type,
+                   "from_hold": move["from_hold"],
+                   "start_s": _number(move["start"] / fps, 2),
+                   "end_s": _number(move["end"] / fps, 2),
+                   "reach": None if move["reach"] is None else _number(move["reach"], 3)}
+                  for move in moves],
+        # Share of the frames with a known offset where the climber was off balance.
+        "off_balance_share": _number(_share(np.abs(offsets) > OFF_BALANCE, offsets), 3),
     }
 
 

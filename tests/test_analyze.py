@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 import backend.main
 from backend.main import app
+from climbing.holds import Hold
 from climbing.pose import VideoError
 
 client = TestClient(app)
@@ -131,3 +133,69 @@ def test_analyze_reports_unreadable_videos(monkeypatch):
 
     assert response.status_code == 422
     assert response.json() == {"detail": "Could not read this clip. Try exporting it as an MP4."}
+
+
+LABELS = json.dumps({"photo": "climb-first-frame.png", "image_size": [1080, 1920],
+                     "holds": [{"type": "jug", "box_xyxy": [100, 200, 300, 400]}]})
+
+
+def test_analyze_without_holds_has_no_route(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
+
+    assert "route" not in response.json()
+
+
+def test_analyze_with_holds_returns_route(monkeypatch):
+    seen = {}
+
+    def fake_summarize_route(clip, holds):
+        seen["holds"] = holds
+        return {"moves": []}
+
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "summarize_route", fake_summarize_route)
+
+    response = client.post("/analyze", files={
+        "video": ("climb.mp4", b"fake video", "video/mp4"),
+        "holds": ("climb.holds.json", LABELS, "application/json")})
+
+    assert response.status_code == 200
+    assert response.json()["route"] == {"moves": []}
+    # Pixels became fractions of the 1080 x 1920 frame.
+    assert seen["holds"] == [Hold("jug", 100 / 1080, 200 / 1920, 300 / 1080, 400 / 1920)]
+
+
+def test_analyze_rejects_holds_that_arent_json(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+
+    response = client.post("/analyze", files={
+        "video": ("climb.mp4", b"fake video", "video/mp4"),
+        "holds": ("climb.holds.json", b"{not json", "application/json")})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "The hold labels file isn't valid JSON."}
+
+
+def test_analyze_rejects_holds_for_another_frame_size(monkeypatch):
+    portrait = dict(FAKE_CLIP, width=1920, height=1080)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: portrait)
+
+    response = client.post("/analyze", files={
+        "video": ("climb.mp4", b"fake video", "video/mp4"),
+        "holds": ("climb.holds.json", LABELS, "application/json")})
+
+    assert response.status_code == 422
+    assert "1080x1920" in response.json()["detail"]
+
+
+def test_analyze_rejects_huge_holds_file(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+    monkeypatch.setattr(backend.main, "MAX_LABELS_BYTES", 5)
+
+    response = client.post("/analyze", files={
+        "video": ("climb.mp4", b"fake video", "video/mp4"),
+        "holds": ("climb.holds.json", LABELS, "application/json")})
+
+    assert response.status_code == 413

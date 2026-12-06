@@ -50,6 +50,16 @@ clip["poses"][0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42,
 
 A local FastAPI backend. `POST /analyze` takes a video upload and returns a summary of the climber's pose; add `?include_poses=true` for every frame's landmarks. Try it at http://127.0.0.1:8000/docs while the server runs.
 
+To also get the moves and balance on a route, label the holds on the clip's first frame and upload the labels as `holds` alongside the video (the camera must stay still, e.g. on a tripod):
+
+```bash
+.venv/bin/python -m climbing.frames "path/to/climb.mov"   # saves climb-first-frame.png
+.venv/bin/python hold_labeler.py                          # open that PNG, saves climb-first-frame.png.holds.json
+curl -F video=@climb.mov -F holds=@climb-first-frame.png.holds.json http://127.0.0.1:8000/analyze
+```
+
+The response then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height) and `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used.
+
 ```bash
 .venv/bin/uvicorn backend.main:app --reload
 ```

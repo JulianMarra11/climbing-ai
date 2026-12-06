@@ -1,16 +1,19 @@
+import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from fastapi import FastAPI, HTTPException, UploadFile
 
+from climbing.holds import parse_holds
 from climbing.pose import VideoError, extract_poses
-from climbing.summary import summarize
+from climbing.summary import summarize, summarize_route
 
 app = FastAPI(title="Climbing AI")
 
 VIDEO_TYPES = {".mp4", ".mov", ".m4v"}
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 CHUNK_BYTES = 1024 * 1024  # copy the upload 1 MB at a time
+MAX_LABELS_BYTES = 1024 * 1024  # a labels file with hundreds of holds is still only a few KB
 
 
 @app.get("/healthz")
@@ -19,14 +22,18 @@ def health():
 
 
 @app.post("/analyze")
-def analyze(video: UploadFile, include_poses: bool = False):
+def analyze(video: UploadFile, holds: UploadFile | None = None, include_poses: bool = False):
     """Upload a climbing video and get coaching metrics for the climb.
 
+    Optionally upload the .holds.json that hold_labeler.py saved for a frame of
+    this video (see climbing.frames) to also get the moves and balance on the route.
     Set include_poses to also get every frame's landmarks (a few MB for a
     one-minute clip, which the /docs page struggles to display)."""
     suffix = Path(video.filename or "").suffix.lower()
     if suffix not in VIDEO_TYPES:
         raise HTTPException(415, "Upload a video file (.mp4, .mov or .m4v).")
+    # Read the labels before the slow pose detection, so a broken file fails fast.
+    labels = _read_labels(holds) if holds is not None else None
 
     # OpenCV can only read videos from disk, so save the upload to a temporary
     # file first. Keep the extension so OpenCV knows the format.
@@ -47,6 +54,12 @@ def analyze(video: UploadFile, include_poses: bool = False):
         "frames_with_pose": sum(pose["landmarks"] is not None for pose in poses),
         "metrics": summarize(clip),
     }
+    if labels is not None:
+        try:
+            route_holds = parse_holds(labels, (clip["width"], clip["height"]))
+        except ValueError as error:
+            raise HTTPException(422, str(error))
+        result["route"] = summarize_route(clip, route_holds)
     if include_poses:
         result["poses"] = poses
     return result
@@ -62,3 +75,15 @@ def _save_upload(video, path):
                 limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
                 raise HTTPException(413, f"Video too large (max {limit_mb} MB).")
             out.write(chunk)
+
+
+def _read_labels(upload):
+    """The decoded JSON of an uploaded labels file."""
+    data = upload.file.read(MAX_LABELS_BYTES + 1)  # one byte over tells us it's too big
+    if len(data) > MAX_LABELS_BYTES:
+        limit_mb = MAX_LABELS_BYTES // (1024 * 1024)
+        raise HTTPException(413, f"Hold labels file too large (max {limit_mb} MB).")
+    try:
+        return json.loads(data)
+    except ValueError:  # bad JSON, or bytes that aren't text
+        raise HTTPException(422, "The hold labels file isn't valid JSON.")

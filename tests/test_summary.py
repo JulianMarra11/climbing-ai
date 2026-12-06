@@ -2,7 +2,8 @@ import json
 
 import numpy as np
 
-from climbing.summary import poses_to_points, summarize
+from climbing.holds import Hold
+from climbing.summary import poses_to_points, summarize, summarize_route
 
 nan = np.nan
 
@@ -112,3 +113,26 @@ def test_summary_is_valid_json():
 
     # allow_nan=False makes json fail on NaN, which browsers can't parse.
     json.dumps(summarize(clip), allow_nan=False)
+
+
+def test_summarize_route_on_a_still_climber():
+    # 1 s of upright_climber on a 1000 x 1000 frame. Knuckles at x 0.45 / 0.55,
+    # y 0.55; toes at x 0.45 / 0.55, y 0.97.
+    clip = {"fps": 10.0, "width": 1000, "height": 1000,
+            "poses": [as_pose(i, upright_climber()) for i in range(10)]}
+    holds = [Hold("jug", 0.40, 0.50, 0.48, 0.60),     # left hand
+             Hold("edge", 0.52, 0.50, 0.60, 0.60),    # right hand
+             Hold("volume", 0.40, 0.95, 0.60, 1.00)]  # both feet
+
+    route = summarize_route(clip, holds)
+
+    # Shin 200 + thigh 200 + trunk 350 px is 0.779 of standing height.
+    assert route["climber_height_px"] == round(750 / 0.779, 1)
+    assert route["moves"] == [
+        {"limb": limb, "hold": hold, "hold_type": kind, "from_hold": None,
+         "start_s": 0, "end_s": 1, "reach": None}
+        for limb, hold, kind in [("left_hand", 0, "jug"), ("right_hand", 1, "edge"),
+                                 ("left_foot", 2, "volume"), ("right_foot", 2, "volume")]]
+    # Symmetric body, so the centre of mass is at x=0.5, between the holds.
+    assert route["off_balance_share"] == 0
+    json.dumps(route)  # no NaN or numpy types that would break the API response

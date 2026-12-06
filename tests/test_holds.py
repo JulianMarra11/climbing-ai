@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from climbing.holds import Hold, load_holds
+from climbing.holds import Hold, load_holds, parse_holds
 
 
 def write_labels(path, image_size, holds):
@@ -39,3 +39,15 @@ def test_load_holds_rejects_labels_from_another_size(tmp_path):
 
     with pytest.raises(ValueError, match="1920x1080"):
         load_holds(labels, (1080, 1920))  # same video, but filmed upright
+
+
+@pytest.mark.parametrize("data", [
+    {"holds": []},                                                    # no image_size
+    {"image_size": [200, 100], "holds": [{"box_xyxy": [0, 0, 1, 1]}]},  # no type
+    {"image_size": [200, 100], "holds": [{"type": "jug", "box_xyxy": [0, 0, 1]}]},
+    {"image_size": [200, 100], "holds": [{"type": "jug", "box_xyxy": ["a", 0, 1, 1]}]},
+    ["not", "a", "dict"],
+])
+def test_parse_holds_rejects_files_that_arent_labels(data):
+    with pytest.raises(ValueError, match="isn't a hold labels file"):
+        parse_holds(data, (200, 100))
