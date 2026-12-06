@@ -1,0 +1,114 @@
+import json
+
+import numpy as np
+
+from climbing.summary import poses_to_points, summarize
+
+nan = np.nan
+
+
+def upright_climber(height_up=0.0):
+    """33 landmark (x, y) fractions for an upright climber with straight arms and
+    legs, shifted up the frame by height_up. Torso is 0.35 of the frame tall."""
+    points = np.full((33, 2), 0.5)
+    for left, right, y in [(7, 8, 0.10), (11, 12, 0.20), (13, 14, 0.35), (15, 16, 0.50),
+                           (17, 18, 0.55), (19, 20, 0.55), (23, 24, 0.55), (25, 26, 0.75),
+                           (27, 28, 0.95), (29, 30, 0.97), (31, 32, 0.97)]:
+        points[left] = (0.45, y)
+        points[right] = (0.55, y)
+    points[:, 1] -= height_up
+    return points
+
+
+def as_pose(index, points, visibility=1.0):
+    landmarks = [{"x": x, "y": y, "z": 0.0, "visibility": visibility, "presence": 1.0}
+                 for x, y in points]
+    return {"index": index, "t_ms": index * 100, "landmarks": landmarks}
+
+
+def climb_then_rest(width=1000, height=1000):
+    """10 fps: 2 s moving steadily up the frame, then 2 s holding still."""
+    # 0.02 of the frame per frame is 0.2 per second, about 0.57 torso lengths per second.
+    heights = [0.02 * i for i in range(20)] + [0.38] * 20
+    poses = [as_pose(i, upright_climber(h)) for i, h in enumerate(heights)]
+    return {"fps": 10.0, "width": width, "height": height, "poses": poses}
+
+
+def test_poses_to_points_places_each_landmark():
+    pose = as_pose(0, [(0.1, 0.2)] * 33)
+
+    points = poses_to_points([pose])
+
+    assert points.shape == (1, 33, 2)
+    np.testing.assert_allclose(points[0, 5], [0.1, 0.2])
+
+
+def test_poses_to_points_marks_missing_and_unsure_frames():
+    no_climber = {"index": 0, "t_ms": 0, "landmarks": None}
+    unsure = as_pose(1, [(0.1, 0.2)] * 33, visibility=0.3)
+
+    points = poses_to_points([no_climber, unsure], min_visibility=0.5)
+
+    assert np.isnan(points).all()
+
+
+def test_summary_of_a_climb_then_a_rest():
+    summary = summarize(climb_then_rest())
+
+    assert summary["duration_s"] == 4
+    assert summary["torso_length_px"] == 350
+    # The climb goes straight up, so the centre of mass takes a direct path.
+    assert summary["path_efficiency"] > 0.95
+    # Exactly one pause, starting around when the climber stops at 2 s.
+    [pause] = summary["pauses"]
+    assert 1.8 <= pause["start_s"] <= 2.4
+    assert pause["end_s"] == 4
+    # Arms are straight the whole time.
+    assert summary["straight_arm_share"] == {"left": 1, "right": 1}
+
+
+def test_summary_does_not_depend_on_video_resolution():
+    small = summarize(climb_then_rest(width=500, height=500))
+    big = summarize(climb_then_rest(width=2000, height=2000))
+
+    # Measuring in torso lengths cancels out the pixel size.
+    for key in ("average_speed", "path_efficiency", "pauses", "time_paused_s"):
+        assert small[key] == big[key], key
+
+
+def test_summary_counts_bent_arms():
+    clip = climb_then_rest()
+    for pose in clip["poses"][:20]:
+        # Swing the left wrist out to the side of the elbow: a 90 degree bend.
+        pose["landmarks"][15]["x"] = 0.60
+        pose["landmarks"][15]["y"] = pose["landmarks"][13]["y"]
+
+    summary = summarize(clip)
+
+    # Bent for the first half of the clip (smoothing blurs the switch by a frame or two).
+    assert 0.4 <= summary["straight_arm_share"]["left"] <= 0.6
+    assert summary["straight_arm_share"]["right"] == 1
+
+
+def test_summary_without_a_climber_is_all_unknown():
+    poses = [{"index": i, "t_ms": i * 100, "landmarks": None} for i in range(10)]
+
+    summary = summarize({"fps": 10.0, "width": 1000, "height": 1000, "poses": poses})
+
+    assert summary == {
+        "duration_s": 1,
+        "torso_length_px": None,
+        "average_speed": None,
+        "path_efficiency": None,
+        "pauses": [],
+        "time_paused_s": 0,
+        "straight_arm_share": {"left": None, "right": None},
+    }
+
+
+def test_summary_is_valid_json():
+    clip = climb_then_rest()
+    clip["poses"][5]["landmarks"] = None  # a dropout, so some values are NaN inside
+
+    # allow_nan=False makes json fail on NaN, which browsers can't parse.
+    json.dumps(summarize(clip), allow_nan=False)
