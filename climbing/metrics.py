@@ -165,3 +165,36 @@ def path_efficiency(track):
     if travelled == 0:
         return np.nan
     return float(np.linalg.norm(known[-1] - known[0]) / travelled)
+
+
+# Drillis & Contini (1966): the ankle is at 0.039 and the shoulder at 0.818 of
+# standing height, so ankle -> knee -> hip -> shoulder covers 0.779 of it.
+ANKLE_TO_SHOULDER = 0.779
+
+
+def climber_height(points, width, height):
+    """Estimate the climber's standing height in pixels from an (n_frames, 33, 2)
+    array of landmark fractions. NaN if the legs or trunk are never seen.
+
+    Climbers are rarely standing straight, so instead of measuring top to bottom
+    this adds up the shin, thigh and trunk lengths, which stay the same however
+    the body bends. Each is the median over the whole clip (both sides pooled),
+    so a few bad frames don't matter."""
+    pixels = np.asarray(points, dtype=float) * [width, height]
+
+    def lengths(start, end):
+        return np.linalg.norm(pixels[:, end] - pixels[:, start], axis=1)
+
+    mid_hip = pixels[:, [23, 24]].mean(axis=1)
+    mid_shoulder = pixels[:, [11, 12]].mean(axis=1)
+    parts = [
+        np.concatenate([lengths(27, 25), lengths(28, 26)]),  # shins: ankle -> knee
+        np.concatenate([lengths(25, 23), lengths(26, 24)]),  # thighs: knee -> hip
+        np.linalg.norm(mid_shoulder - mid_hip, axis=1),      # trunk
+    ]
+    total = 0.0
+    for values in parts:
+        if np.isnan(values).all():
+            return np.nan  # np.nanmedian would warn and give NaN anyway
+        total += np.nanmedian(values)
+    return float(total / ANKLE_TO_SHOULDER)
