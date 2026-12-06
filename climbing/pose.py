@@ -96,6 +96,15 @@ def _frames(cap, detector, fps):
 
 
 def extract_poses(source):
-    """Return one dict per frame: {"index", "t_ms", "landmarks"} (landmarks None if no climber)."""
-    with pose_stream(source) as (_fps, frames):
-        return [pose.to_dict() for _image, pose in frames]
+    """Return {"fps", "width", "height", "poses"} for a clip.
+
+    poses has one dict per frame: {"index", "t_ms", "landmarks"} (landmarks None if
+    no climber). width and height are in pixels, read from the frames themselves
+    because phone videos can be stored sideways and rotated on playback."""
+    width = height = None
+    with pose_stream(source) as (fps, frames):
+        poses = []
+        for image, pose in frames:
+            height, width = image.shape[:2]
+            poses.append(pose.to_dict())
+    return {"fps": fps, "width": width, "height": height, "poses": poses}

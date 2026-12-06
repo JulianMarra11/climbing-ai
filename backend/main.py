@@ -34,11 +34,12 @@ def analyze(video: UploadFile, include_poses: bool = False):
     try:
         _save_upload(video, path)
         try:
-            poses = extract_poses(path)
+            clip = extract_poses(path)
         except VideoError as error:
             raise HTTPException(422, str(error))
     finally:
         path.unlink(missing_ok=True)
+    poses = clip["poses"]
     result = {
         "filename": video.filename,
         "frames": len(poses),

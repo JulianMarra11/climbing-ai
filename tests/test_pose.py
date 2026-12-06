@@ -1,9 +1,11 @@
 from collections import deque
+from contextlib import contextmanager
 
 import numpy as np
 
 from climbing.overlay import draw_pose
-from climbing.pose import Landmark, PoseFrame
+import climbing.pose
+from climbing.pose import Landmark, PoseFrame, extract_poses
 
 LEFT_HIP, RIGHT_HIP = 23, 24
 
@@ -74,3 +76,21 @@ def test_draw_pose_clears_trail_when_hips_hidden():
     # Visibility 0.1 is below the 0.5 cut-off, so the hips are ignored
     # and the trail restarts instead of jumping across the gap.
     assert list(trail) == []
+
+
+def test_extract_poses_reports_fps_and_frame_size(monkeypatch):
+    @contextmanager
+    def fake_stream(source):
+        image = np.zeros((1920, 1080, 3), np.uint8)  # numpy shape is (height, width, colours)
+        frames = [(image, PoseFrame(0, 0, None)), (image, PoseFrame(1, 33, None))]
+        yield 30.0, iter(frames)
+
+    # Replace MediaPipe and OpenCV with two blank frames.
+    monkeypatch.setattr(climbing.pose, "pose_stream", fake_stream)
+
+    clip = extract_poses("climb.mp4")
+
+    assert clip == {"fps": 30.0, "width": 1080, "height": 1920, "poses": [
+        {"index": 0, "t_ms": 0, "landmarks": None},
+        {"index": 1, "t_ms": 33, "landmarks": None},
+    ]}

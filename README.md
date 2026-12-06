@@ -21,13 +21,14 @@ From the project root, run this with the path to your video:
 
 ## Use the pose data in Python
 
-`extract_poses` returns one entry per frame, ready to turn into JSON. `landmarks` is `None` when no climber was found; otherwise it holds MediaPipe's 33 body points, with `x` and `y` as fractions of the frame size.
+`extract_poses` returns the clip's `fps`, its `width` and `height` in pixels, and `poses`: one entry per frame, ready to turn into JSON. `landmarks` is `None` when no climber was found; otherwise it holds MediaPipe's 33 body points, with `x` and `y` as fractions of the frame size.
 
 ```python
 from climbing.pose import extract_poses
 
-frames = extract_poses("path/to/climb.mov")
-frames[0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42, "z": -0.1, "visibility": 0.99, "presence": 0.99}, ...]}
+clip = extract_poses("path/to/climb.mov")
+clip["fps"], clip["width"], clip["height"]  # (30.0, 1080, 1920)
+clip["poses"][0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42, "z": -0.1, "visibility": 0.99, "presence": 0.99}, ...]}
 ```
 
 ## Project layout
@@ -47,7 +48,7 @@ frames[0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42, "z": -
 
 ## Backend
 
-A local FastAPI backend with a tested `/healthz` endpoint. The next milestone is connecting video uploads to `extract_poses`.
+A local FastAPI backend. `POST /analyze` takes a video upload and returns a summary of the climber's pose; add `?include_poses=true` for every frame's landmarks. Try it at http://127.0.0.1:8000/docs while the server runs.
 
 ```bash
 .venv/bin/uvicorn backend.main:app --reload

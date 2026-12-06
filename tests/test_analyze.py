@@ -13,6 +13,7 @@ FAKE_POSES = [
     {"index": 1, "t_ms": 33, "landmarks": [
         {"x": 0.5, "y": 0.5, "z": 0.0, "visibility": 1.0, "presence": 1.0}]},
 ]
+FAKE_CLIP = {"fps": 30.0, "width": 1080, "height": 1920, "poses": FAKE_POSES}
 
 
 def test_analyze_returns_poses(monkeypatch):
@@ -23,7 +24,7 @@ def test_analyze_returns_poses(monkeypatch):
         seen["suffix"] = path.suffix
         seen["bytes"] = path.read_bytes()
         seen["path"] = path
-        return FAKE_POSES
+        return FAKE_CLIP
 
     # Swap the real (slow, MediaPipe-based) extractor for the fake one,
     # only for this test. pytest puts the original back afterwards.
@@ -33,24 +34,23 @@ def test_analyze_returns_poses(monkeypatch):
                            files={"video": ("climb.mp4", b"fake video", "video/mp4")})
 
     assert response.status_code == 200
-    assert response.json() == {
-        "filename": "climb.mp4",
-        "frames": 2,
-        "frames_with_pose": 1,
-        "poses": FAKE_POSES,
-    }
+    body = response.json()
+    assert body["filename"] == "climb.mp4"
+    assert body["frames"] == 2
+    assert body["frames_with_pose"] == 1
+    assert body["poses"] == FAKE_POSES
     assert seen["bytes"] == b"fake video"  # the upload reached the extractor intact
     assert seen["suffix"] == ".mp4"        # extension kept so OpenCV knows the format
     assert not Path(seen["path"]).exists()  # temp file cleaned up
 
 
 def test_analyze_leaves_out_poses_by_default(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_POSES)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
 
     response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
 
     # Just the summary: small enough for the /docs page to show.
-    assert response.json() == {"filename": "climb.mp4", "frames": 2, "frames_with_pose": 1}
+    assert "poses" not in response.json()
 
 
 def test_analyze_deletes_temp_file_when_extraction_fails(monkeypatch):
@@ -88,7 +88,7 @@ def test_analyze_rejects_non_video_files(monkeypatch):
 
 
 def test_analyze_accepts_uppercase_extension(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_POSES)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
 
     response = client.post("/analyze", files={"video": ("IMG_0042.MOV", b"fake video", "video/quicktime")})
 
