@@ -199,3 +199,22 @@ def test_analyze_rejects_huge_holds_file(monkeypatch):
         "holds": ("climb.holds.json", LABELS, "application/json")})
 
     assert response.status_code == 413
+
+
+def test_analyze_returns_feedback_on_the_summary(monkeypatch):
+    seen = {}
+
+    def fake_give_feedback(summary):
+        seen["summary"] = dict(summary)  # a copy, before feedback is added to it
+        return [{"rule": "pause", "message": "Keep moving.", "time_s": 1.0, "evidence": {}}]
+
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "summarize", lambda clip: {"path_efficiency": 0.5})
+    monkeypatch.setattr(backend.main, "give_feedback", fake_give_feedback)
+
+    response = client.post("/analyze", params={"include_poses": True},
+                           files={"video": ("climb.mp4", b"fake video", "video/mp4")})
+
+    assert response.json()["feedback"][0]["message"] == "Keep moving."
+    assert seen["summary"]["metrics"] == {"path_efficiency": 0.5}
+    assert "poses" not in seen["summary"]  # rules work from the summary, not every frame

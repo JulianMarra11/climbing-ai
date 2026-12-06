@@ -4,6 +4,7 @@ from tempfile import NamedTemporaryFile
 
 from fastapi import FastAPI, HTTPException, UploadFile
 
+from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
 from climbing.pose import VideoError, extract_poses
 from climbing.summary import summarize, summarize_route
@@ -60,6 +61,7 @@ def analyze(video: UploadFile, holds: UploadFile | None = None, include_poses: b
         except ValueError as error:
             raise HTTPException(422, str(error))
         result["route"] = summarize_route(clip, route_holds)
+    result["feedback"] = give_feedback(result)
     if include_poses:
         result["poses"] = poses
     return result
