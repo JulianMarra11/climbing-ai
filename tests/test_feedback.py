@@ -1,5 +1,5 @@
 import climbing.feedback
-from climbing.feedback import Tip, give_feedback, rule
+from climbing.feedback import Tip, give_feedback, long_pause, rule
 
 
 def says(*tips):
@@ -51,3 +51,37 @@ def test_rule_decorator_registers_and_keeps_function(monkeypatch):
     assert climbing.feedback.RULES == [always]
     assert always({}) == [Tip("always", "hi", None)]  # still callable as normal
     assert give_feedback({}) == [{"rule": "always", "message": "hi", "time_s": None, "evidence": {}}]
+
+
+# long_pause
+
+def pauses(*spans):
+    return {"metrics": {"pauses": [{"start_s": start, "end_s": end} for start, end in spans]}}
+
+
+def test_long_pause_triggers():
+    tips = long_pause(pauses((1.0, 5.2)))
+
+    assert len(tips) == 1
+    assert tips[0].rule == "long_pause"
+    assert tips[0].time_s == 1.0
+    assert tips[0].evidence == {"pause_s": 4.2, "threshold_s": 3.0}
+    assert "4.2 s" in tips[0].message
+
+
+def test_long_pause_ignores_short_pause():
+    assert long_pause(pauses((1.0, 2.5))) == []
+
+
+def test_long_pause_counts_exactly_the_threshold():
+    assert len(long_pause(pauses((0.0, 3.0)))) == 1
+
+
+def test_long_pause_one_tip_per_long_pause():
+    tips = long_pause(pauses((0.0, 1.0), (2.0, 6.0), (8.0, 12.5)))
+
+    assert [tip.time_s for tip in tips] == [2.0, 8.0]
+
+
+def test_long_pause_without_metrics():
+    assert long_pause({}) == []

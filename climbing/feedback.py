@@ -37,3 +37,25 @@ def give_feedback(summary, rules=None):
         tips.extend(check(summary))
     tips.sort(key=lambda tip: (tip.time_s is None, tip.time_s or 0))
     return [tip.to_dict() for tip in tips]
+
+
+# Rules. Each threshold is a starting guess, to tune on real climbs.
+
+LONG_PAUSE_S = 3.0  # seconds; shorter stops are just setting up the next move
+
+
+@rule
+def long_pause(summary):
+    """A stop long enough that the climber is resting or stuck, not just moving."""
+    tips = []
+    for pause in summary.get("metrics", {}).get("pauses", []):
+        seconds = round(pause["end_s"] - pause["start_s"], 2)
+        if seconds >= LONG_PAUSE_S:
+            tips.append(Tip(
+                "long_pause",
+                f"You stopped for {seconds:g} s. If you were resting, hang on straight arms "
+                "from a good hold and shake out; if you were working out the next move, "
+                "try reading the sequence from the ground before you start.",
+                pause["start_s"],
+                {"pause_s": seconds, "threshold_s": LONG_PAUSE_S}))
+    return tips
