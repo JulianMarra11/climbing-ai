@@ -9,3 +9,5 @@ data/
 *.[mM][oO][vV]
 practice.png
 practice.png.holds.json
+*-first-frame.png
+*.holds.json

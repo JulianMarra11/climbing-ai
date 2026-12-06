@@ -7,6 +7,7 @@ Tracks a climber in video (MediaPipe pose + OpenCV) and will give technique advi
 ```bash
 python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt   # setup
 .venv/bin/python analyze_climb.py "path/to/climb.mov"   # pose overlay replay
+.venv/bin/python -m climbing.frames "path/to/climb.mov" # first frame as PNG, to label
 .venv/bin/python hold_labeler.py                        # label holds on a wall photo
 .venv/bin/uvicorn backend.main:app --reload             # API server
 .venv/bin/python -m pytest                              # tests (also run in GitHub Actions)
