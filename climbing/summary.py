@@ -2,7 +2,7 @@
 import numpy as np
 
 from climbing.balance import balance_offsets
-from climbing.contacts import limb_contacts
+from climbing.contacts import LIMBS, in_hold, limb_contacts
 from climbing.metrics import (centre_of_mass, climber_height, fill_gaps, find_pauses, find_stretches, limb_angles,
                               path_efficiency, smooth, speeds)
 from climbing.moves import move_sequence
@@ -15,6 +15,8 @@ PAUSE_SPEED = 0.25    # torso lengths per second; slower than this counts as sti
 STRAIGHT_ARM = 150    # degrees; an elbow at least this open counts as a straight arm
 OFF_BALANCE = 0.05    # of climber height; centre of mass further than this beside the holds
 OFF_BALANCE_S = 0.5   # seconds; shorter is just swinging through a move
+GROUND = "ground"     # hold type for a box drawn over the mat
+MIN_CLIMB_S = 1.0     # seconds off the ground; shorter is a step or a hop, not climbing
 
 SHOULDERS, HIPS = [11, 12], [23, 24]
 
@@ -37,6 +39,69 @@ def clean_points(points):
         for axis in range(2):
             cleaned[:, landmark, axis] = smooth(fill_gaps(points[:, landmark, axis]))
     return cleaned
+
+
+def climb_window(points, holds, fps):
+    """The (start, end) frames of the actual climb, or None when no "ground" hold
+    was labelled or the climber never left it.
+
+    It starts when the feet first leave the ground and ends at the top-out: the
+    last time a hand lets go of a hold, or the last time the feet come back down,
+    whichever is first, so dropping or down-climbing off the top doesn't count.
+    A frame is off the ground when at least one foot is seen and no seen foot is
+    in a ground box. Stretches under MIN_CLIMB_S (a walking stride, a hop) don't count.
+    """
+    ground = [hold for hold in holds if hold.type == GROUND]
+    if not ground:
+        return None
+    feet = np.stack([points[:, list(LIMBS[foot])].mean(axis=1)
+                     for foot in ("left_foot", "right_foot")], axis=1)  # (frames, 2, 2)
+    off = []
+    for frame_feet in feet:
+        seen = [foot for foot in frame_feet if not np.isnan(foot).any()]
+        on_ground = any(in_hold(foot, box) for foot in seen for box in ground)
+        off.append(bool(seen) and not on_ground)
+    stretches = find_stretches(off, fps, MIN_CLIMB_S)
+    if not stretches:
+        return None
+    # First to last, so a foot dab or a tracking gap mid-climb doesn't split it.
+    start, end = stretches[0][0], stretches[-1][1]
+    wall = [hold for hold in holds if hold.type != GROUND]
+    contacts = limb_contacts(points, wall, fps)
+    hand_ends = [contact_end for hand in ("left_hand", "right_hand")
+                 for _, _, contact_end in contacts[hand]]
+    if hand_ends:
+        end = min(end, max(hand_ends))
+    return start, end
+
+
+def only_the_climb(clip, holds):
+    """(clip, window): a copy of clip with no pose outside climb_window, so walking
+    in, standing at the start and getting down don't count. Frames are blanked
+    rather than cut, so every time still matches the video. Without a window the
+    clip comes back unchanged."""
+    points = clean_points(poses_to_points(clip["poses"]))
+    window = climb_window(points, holds, clip["fps"])
+    if window is None:
+        return clip, None
+    start, end = window
+    poses = [pose if start <= i < end else {**pose, "landmarks": None}
+             for i, pose in enumerate(clip["poses"])]
+    return {**clip, "poses": poses}, window
+
+
+def summarize_clip(clip, holds=None):
+    """Everything the rules read: {"metrics": ...}, plus "route" when holds (from
+    parse_holds) are given. With a "ground" hold, both cover only the climb, and
+    route["climb"] says when that was."""
+    if holds is None:
+        return {"metrics": summarize(clip)}
+    clip, window = only_the_climb(clip, holds)
+    route = summarize_route(clip, holds)
+    fps = clip["fps"]
+    route["climb"] = None if window is None else {
+        "start_s": _number(window[0] / fps, 2), "end_s": _number(window[1] / fps, 2)}
+    return {"metrics": summarize(clip), "route": route}
 
 
 def summarize(clip):

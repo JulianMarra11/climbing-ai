@@ -2,8 +2,11 @@ import json
 
 import numpy as np
 
+import climbing.summary
+
 from climbing.holds import Hold
-from climbing.summary import poses_to_points, summarize, summarize_route
+from climbing.summary import (climb_window, only_the_climb, poses_to_points, summarize, summarize_clip,
+                              summarize_route)
 
 nan = np.nan
 
@@ -152,3 +155,90 @@ def test_summarize_route_finds_barn_door():
     assert route["off_balance_share"] == 1
     assert route["off_balance"] == [{"start_s": 0, "end_s": 1, "side": "right",
                                      "max_offset": round(110 / (750 / 0.779), 3)}]
+
+
+# The climb window. upright_climber's toes are at y=0.97, so on this mat box when
+# standing, and above it once the climber is 0.3 of the frame up the wall.
+MAT = Hold("ground", 0.0, 0.9, 1.0, 1.0)
+JUG = Hold("jug", 0.4, 0.2, 0.6, 0.3)
+
+
+def walk_climb_walk(before=5, climbing=20, after=5):
+    """10 fps: standing on the mat, then up the wall, then back down."""
+    heights = [0.0] * before + [0.3] * climbing + [0.0] * after
+    return np.array([upright_climber(h) for h in heights])
+
+
+def test_climb_window_needs_a_ground_box():
+    assert climb_window(walk_climb_walk(), [JUG], fps=10) is None
+
+
+def test_climb_window_from_leaving_the_ground_to_landing():
+    assert climb_window(walk_climb_walk(), [JUG, MAT], fps=10) == (5, 25)
+
+
+def test_climb_window_ends_at_the_top_out():
+    # The hands are on JUG for the whole climb (knuckles at y 0.25), then the
+    # climber drops: off the hold but still in the air for 0.5 s before landing.
+    heights = [0.0] * 5 + [0.3] * 20 + [0.15] * 5 + [0.0] * 5
+    points = np.array([upright_climber(h) for h in heights])
+
+    assert climb_window(points, [JUG, MAT], fps=10) == (5, 25)  # not (5, 30)
+
+
+def test_climb_window_ignores_a_hop():
+    # 0.5 s off the ground is under MIN_CLIMB_S.
+    assert climb_window(walk_climb_walk(climbing=5), [MAT], fps=10) is None
+
+
+def test_climb_window_survives_a_tracking_gap():
+    points = walk_climb_walk(climbing=23)
+    points[15:18] = nan  # climber lost for 0.3 s mid-climb
+
+    # Two off-ground stretches either side of the gap: the climb runs first to last.
+    assert climb_window(points, [MAT], fps=10) == (5, 28)
+
+
+def test_only_the_climb_blanks_the_rest_and_keeps_times():
+    poses = [as_pose(i, frame) for i, frame in enumerate(walk_climb_walk())]
+    clip = {"fps": 10.0, "width": 1000, "height": 1000, "poses": poses}
+
+    climb, window = only_the_climb(clip, [MAT])
+
+    # (4, 26), not (5, 25): the points are smoothed first, which blurs the jump
+    # off the mat by a frame at each end.
+    assert window == (4, 26)
+    assert [pose["landmarks"] is not None for pose in climb["poses"]] == \
+        [False] * 4 + [True] * 22 + [False] * 4
+    assert [pose["t_ms"] for pose in climb["poses"]] == [pose["t_ms"] for pose in poses]
+    assert clip["poses"][0]["landmarks"] is not None  # the caller's clip is untouched
+
+
+def test_only_the_climb_without_ground_returns_the_clip():
+    clip = {"fps": 10.0, "width": 1000, "height": 1000,
+            "poses": [as_pose(i, upright_climber()) for i in range(3)]}
+
+    assert only_the_climb(clip, [JUG]) == (clip, None)
+
+
+def test_summarize_clip_without_holds_is_just_metrics():
+    assert summarize_clip(climb_then_rest()).keys() == {"metrics"}
+
+
+def test_summarize_clip_reports_the_climb(monkeypatch):
+    poses = [as_pose(i, frame) for i, frame in enumerate(walk_climb_walk())]
+    clip = {"fps": 10.0, "width": 1000, "height": 1000, "poses": poses}
+    seen = {}
+
+    def spy_summarize(clip):
+        seen["with_pose"] = sum(pose["landmarks"] is not None for pose in clip["poses"])
+        return {}
+
+    monkeypatch.setattr(climbing.summary, "summarize", spy_summarize)
+
+    summary = summarize_clip(clip, [JUG, MAT])
+
+    # Starts at 0.4 s (smoothed, as above) and ends at the top-out: smoothing also
+    # pulls the knuckles off JUG's edge at 2.3 s, before the feet land at 2.6 s.
+    assert summary["route"]["climb"] == {"start_s": 0.4, "end_s": 2.3}
+    assert seen["with_pose"] == 19  # the metrics only saw the climb, not all 30 frames

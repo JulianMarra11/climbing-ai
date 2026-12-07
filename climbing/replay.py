@@ -10,7 +10,7 @@ from climbing.feedback import give_feedback
 from climbing.holds import load_holds
 from climbing.overlay import draw_pose, draw_tips, messages_at, tip_windows
 from climbing.pose import Landmark, extract_poses
-from climbing.summary import summarize, summarize_route
+from climbing.summary import summarize_clip
 
 
 def analyze(source, holds_path=None):
@@ -19,14 +19,18 @@ def analyze(source, holds_path=None):
     Two passes: tips depend on the whole climb (a pause is only "long" once it's
     over), so first detect every pose and work out the feedback, then read the
     frames again to draw the poses and each tip at its time. holds_path is an
-    optional .holds.json for this clip, which adds the barn door and reach tips.
+    optional .holds.json for this clip, which adds the barn door and reach tips,
+    and, with a "ground" box over the mat, limits everything to the climb itself.
     """
     print("Finding the climber in every frame...", flush=True)
     clip = extract_poses(source)
-    summary = {"metrics": summarize(clip)}
+    holds = None
     if holds_path is not None:
         holds = load_holds(holds_path, (clip["width"], clip["height"]))
-        summary["route"] = summarize_route(clip, holds)
+    summary = summarize_clip(clip, holds)
+    climb = summary.get("route", {}).get("climb")
+    if climb:
+        print(f"Climb found from {climb['start_s']} s to {climb['end_s']} s.")
     tips = give_feedback(summary)
     for tip in tips:
         when = "whole climb" if tip["time_s"] is None else f"{tip['time_s']:.1f} s"

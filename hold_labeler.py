@@ -8,7 +8,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageOps, ImageTk
 
-HOLD_TYPES = ("jug", "edge", "sloper", "pinch", "pocket", "unsure")
+# "ground" is the mat, not a hold: the analysis uses it to tell climbing from walking.
+HOLD_TYPES = ("jug", "edge", "sloper", "pinch", "pocket", "unsure", "ground")
 
 
 def original_point(x, y, preview_size, image_size):

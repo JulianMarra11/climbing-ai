@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
 from climbing.pose import VideoError, extract_poses
-from climbing.summary import summarize, summarize_route
+from climbing.summary import summarize_clip
 
 app = FastAPI(title="Climbing AI")
 
@@ -53,14 +53,14 @@ def analyze(video: UploadFile, holds: UploadFile | None = None, include_poses: b
         "filename": video.filename,
         "frames": len(poses),
         "frames_with_pose": sum(pose["landmarks"] is not None for pose in poses),
-        "metrics": summarize(clip),
     }
+    route_holds = None
     if labels is not None:
         try:
             route_holds = parse_holds(labels, (clip["width"], clip["height"]))
         except ValueError as error:
             raise HTTPException(422, str(error))
-        result["route"] = summarize_route(clip, route_holds)
+    result.update(summarize_clip(clip, route_holds))
     result["feedback"] = give_feedback(result)
     if include_poses:
         result["poses"] = poses

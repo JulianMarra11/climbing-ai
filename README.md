@@ -52,7 +52,7 @@ clip["poses"][0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42,
 
 A local FastAPI backend. `POST /analyze` takes a video upload and returns a summary of the climber's pose; add `?include_poses=true` for every frame's landmarks. Try it at http://127.0.0.1:8000/docs while the server runs.
 
-To also get the moves and balance on a route, label the holds on the clip's first frame and upload the labels as `holds` alongside the video (the camera must stay still, e.g. on a tripod):
+To also get the moves and balance on a route, label the holds on the clip's first frame and upload the labels as `holds` alongside the video (the camera must stay still, e.g. on a tripod). Also draw one box of type `ground` over the mat: everything is then measured only from when your feet leave the ground to your top-out, so walking in, standing at the start and dropping off don't count.
 
 ```bash
 .venv/bin/python -m climbing.frames "path/to/climb.mov"   # saves climb-first-frame.png

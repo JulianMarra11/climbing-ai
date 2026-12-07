@@ -58,16 +58,18 @@ def test_analyze_leaves_out_poses_by_default(monkeypatch):
 def test_analyze_returns_metrics_for_the_clip(monkeypatch):
     seen = {}
 
-    def fake_summarize(clip):
+    def fake_summarize_clip(clip, holds):
         seen["clip"] = clip
-        return {"path_efficiency": 0.5}
+        seen["holds"] = holds
+        return {"metrics": {"path_efficiency": 0.5}}
 
     monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
-    monkeypatch.setattr(backend.main, "summarize", fake_summarize)
+    monkeypatch.setattr(backend.main, "summarize_clip", fake_summarize_clip)
 
     response = client.post("/analyze", files={"video": ("climb.mp4", b"fake video", "video/mp4")})
 
     assert seen["clip"] is FAKE_CLIP  # the whole clip, so fps and frame size come along
+    assert seen["holds"] is None      # no labels uploaded
     assert response.json()["metrics"] == {"path_efficiency": 0.5}
 
 
@@ -150,12 +152,12 @@ def test_analyze_without_holds_has_no_route(monkeypatch):
 def test_analyze_with_holds_returns_route(monkeypatch):
     seen = {}
 
-    def fake_summarize_route(clip, holds):
+    def fake_summarize_clip(clip, holds):
         seen["holds"] = holds
-        return {"moves": []}
+        return {"metrics": {}, "route": {"moves": []}}
 
     monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
-    monkeypatch.setattr(backend.main, "summarize_route", fake_summarize_route)
+    monkeypatch.setattr(backend.main, "summarize_clip", fake_summarize_clip)
 
     response = client.post("/analyze", files={
         "video": ("climb.mp4", b"fake video", "video/mp4"),
@@ -209,7 +211,8 @@ def test_analyze_returns_feedback_on_the_summary(monkeypatch):
         return [{"rule": "pause", "message": "Keep moving.", "time_s": 1.0, "evidence": {}}]
 
     monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
-    monkeypatch.setattr(backend.main, "summarize", lambda clip: {"path_efficiency": 0.5})
+    monkeypatch.setattr(backend.main, "summarize_clip",
+                        lambda clip, holds: {"metrics": {"path_efficiency": 0.5}})
     monkeypatch.setattr(backend.main, "give_feedback", fake_give_feedback)
 
     response = client.post("/analyze", params={"include_poses": True},
