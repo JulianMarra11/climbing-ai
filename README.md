@@ -52,17 +52,20 @@ clip["poses"][0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42,
 
 ## Backend
 
-A local FastAPI backend. `POST /analyze` takes a video upload and returns a summary of the climber's pose; add `?include_poses=true` for every frame's landmarks. Try it at http://127.0.0.1:8000/docs while the server runs.
+A local FastAPI backend. Open http://127.0.0.1:8000 while the server runs for an upload page, or http://127.0.0.1:8000/docs to try the API.
+
+Videos are analyzed in the background, so a long clip never times out the upload. `POST /analyze` takes the video and answers at once with a `job_id`; then ask `GET /jobs/{job_id}` until its `status` is `done` (the summary and tips are in `result`) or `failed` (the reason is in `error`). Add `?include_poses=true` to the upload for every frame's landmarks. Jobs are kept in memory, so a server restart forgets them.
 
 To also get the moves and balance on a route, label the holds on the clip's first frame and upload the labels as `holds` alongside the video (the camera must stay still, e.g. on a tripod). Also draw one box of type `ground` over the mat: everything is then measured only from when your feet leave the ground to your top-out, so walking in, standing at the start and dropping off don't count.
 
 ```bash
 .venv/bin/python -m climbing.frames "path/to/climb.mov"   # saves climb-first-frame.png
 .venv/bin/python hold_labeler.py                          # open that PNG, saves climb-first-frame.png.holds.json
-curl -F video=@climb.mov -F holds=@climb-first-frame.png.holds.json http://127.0.0.1:8000/analyze
+curl -F video=@climb.mov -F holds=@climb-first-frame.png.holds.json http://127.0.0.1:8000/analyze   # gives a job_id
+curl http://127.0.0.1:8000/jobs/JOB_ID                                     # repeat until done
 ```
 
-The response then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height), `path_efficiency` (the hold-to-hold path your hands took divided by how far your hips travelled, so a zigzag route isn't counted as wasted movement), `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used, and `off_balance`, each stretch of at least 0.5 s when it did (with the side and the worst offset).
+The result then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height), `path_efficiency` (the hold-to-hold path your hands took divided by how far your hips travelled, so a zigzag route isn't counted as wasted movement), `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used, and `off_balance`, each stretch of at least 0.5 s when it did (with the side and the worst offset).
 
 ```bash
 .venv/bin/uvicorn backend.main:app --reload

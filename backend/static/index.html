@@ -59,12 +59,17 @@ form.addEventListener("submit", async (event) => {
   form.querySelector("button").disabled = true;
   results.hidden = true;
   status.className = "";
-  status.textContent = "Analyzing… this takes about as long as the video.";
+  status.textContent = "Analyzing… this usually takes well under a minute.";
   try {
-    const response = await fetch("/analyze", { method: "POST", body: data });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.detail || `Something went wrong (${response.status}).`);
-    show(body);
+    const job = await request("/analyze", { method: "POST", body: data });
+    // The server answers at once with a job ID; ask about the job until it's finished.
+    let result = job;
+    while (result.status === "running") {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      result = await request(`/jobs/${job.job_id}`);
+    }
+    if (result.status === "failed") throw new Error(result.error);
+    show(result.result);
     status.textContent = "";
   } catch (error) {
     status.className = "error";
@@ -73,6 +78,14 @@ form.addEventListener("submit", async (event) => {
     form.querySelector("button").disabled = false;
   }
 });
+
+async function request(url, options) {
+  // fetch, then the JSON body; a 4xx/5xx becomes an error with the server's message.
+  const response = await fetch(url, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.detail || `Something went wrong (${response.status}).`);
+  return body;
+}
 
 function show(body) {
   // textContent, never innerHTML: the page never runs text that came back from the server.

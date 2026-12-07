@@ -13,4 +13,4 @@ def test_upload_page():
     assert response.headers["content-type"].startswith("text/html")
     page = response.text
     assert 'name="video"' in page and 'name="holds"' in page  # the fields /analyze expects
-    assert 'fetch("/analyze"' in page
+    assert 'request("/analyze"' in page and "/jobs/" in page  # uploads, then follows the job
