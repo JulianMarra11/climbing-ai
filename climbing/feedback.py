@@ -134,12 +134,17 @@ def big_reach(summary):
         if not move["limb"].endswith("_hand"):
             continue  # big foot moves are a different story (high steps), not this rule
         reach = move["reach"]
-        if reach is None or reach <= BIG_REACH:
+        if reach is None:
+            continue
+        # Judge the whole percent the message shows, so 0.601 (shown as "60%")
+        # doesn't fire on a 60% threshold and look like a mistake.
+        percent = round(reach * 100)
+        if percent <= round(BIG_REACH * 100):
             continue
         hand = move["limb"].replace("_", " ")
         tips.append(Tip(
             "big_reach",
-            f"Your {hand} reached {reach:.0%} of your height to get to this hold. "
+            f"Your {hand} reached {percent}% of your height to get to this hold. "
             "Step your feet up first so the hold comes to you, instead of stretching for it.",
             move["start_s"],
             {"limb": move["limb"], "from_hold": move["from_hold"], "hold": move["hold"],

@@ -209,6 +209,18 @@ def test_big_reach_quiet_for_normal_reach():
     assert big_reach(moves(("left_hand", 1.0, 0.4), ("left_hand", 2.0, 0.6))) == []
 
 
+def test_big_reach_judges_the_percent_it_shows():
+    # 0.601 is over 0.6, but would read "60%" in a tip about going over 60%.
+    assert big_reach(moves(("left_hand", 1.0, 0.601))) == []
+
+
+def test_big_reach_just_over_shows_the_right_percent():
+    tips = big_reach(moves(("left_hand", 1.0, 0.606)))
+
+    assert "61% of your height" in tips[0].message
+    assert tips[0].evidence["reach"] == 0.606  # the exact number stays in the evidence
+
+
 def test_big_reach_ignores_feet():
     assert big_reach(moves(("left_foot", 1.0, 0.9))) == []
 
