@@ -1,6 +1,8 @@
 # Climbing AI
 
-Climbing AI uses MediaPipe to track one climber in a recorded video and saves an MP4 replay with a pose overlay and a trail showing hip movement.
+Climbing AI uses MediaPipe to track one climber in a recorded video and saves an MP4 replay with a pose overlay, a trail showing hip movement, and coaching tips at the moment they apply.
+
+![A replay with the pose drawn on and a coaching tip about a big reach](docs/demo.gif)
 
 ## Setup
 

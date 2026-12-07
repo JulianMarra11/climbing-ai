@@ -23,7 +23,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt   #
 
 - The pose model `pose_landmarker_lite.task` is downloaded by hand (link in README) and is git-ignored.
 - Use `opencv-contrib-python` (MediaPipe needs it), never also `opencv-python`: both install `cv2` and clash.
-- Never commit videos, images, labels or model weights; `.gitignore` covers them.
+- Never commit videos, images, labels or model weights; `.gitignore` covers them. The one exception is `docs/demo.gif`, the README demo, added on purpose.
 - Pin new dependencies in `requirements.txt` with exact versions.
 
 ## How we work
