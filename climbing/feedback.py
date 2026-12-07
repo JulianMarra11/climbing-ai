@@ -102,3 +102,21 @@ def wasted_movement(summary):
         "instead of shuffling and readjusting on the wall.",
         None,
         {"path_efficiency": efficiency, "threshold": MIN_PATH_EFFICIENCY})]
+
+
+@rule
+def barn_door(summary):
+    """The centre of mass hung to one side of every hold in use (route.off_balance),
+    so the body swings open like a door. One tip per stretch; needs labelled holds."""
+    tips = []
+    for stretch in summary.get("route", {}).get("off_balance", []):
+        side, other = stretch["side"], "left" if stretch["side"] == "right" else "right"
+        seconds = round(stretch["end_s"] - stretch["start_s"], 2)
+        tips.append(Tip(
+            "barn_door",
+            f"Your hips hung {side} of your holds for {seconds:g} s, so your body wants to "
+            f"swing open like a door. Get your hips back over your holds: flag your free "
+            f"leg out to the {other}, or drop the knee of the leg you're standing on.",
+            stretch["start_s"],
+            {"side": side, "duration_s": seconds, "max_offset": stretch["max_offset"]}))
+    return tips

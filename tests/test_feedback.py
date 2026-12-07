@@ -1,5 +1,5 @@
 import climbing.feedback
-from climbing.feedback import Tip, bent_arms, give_feedback, long_pause, rule, wasted_movement
+from climbing.feedback import Tip, barn_door, bent_arms, give_feedback, long_pause, rule, wasted_movement
 
 
 def says(*tips):
@@ -150,3 +150,37 @@ def test_wasted_movement_unknown_efficiency():
 
 def test_wasted_movement_ignores_round_trip():
     assert wasted_movement(efficiency(0.0)) == []  # no ZeroDivisionError
+
+
+# barn_door
+
+def off_balance(*stretches):
+    return {"route": {"off_balance": [
+        {"start_s": start, "end_s": end, "side": side, "max_offset": offset}
+        for start, end, side, offset in stretches]}}
+
+
+def test_barn_door_triggers():
+    tips = barn_door(off_balance((12.0, 13.4, "right", 0.114)))
+
+    assert len(tips) == 1
+    assert tips[0].rule == "barn_door"
+    assert tips[0].time_s == 12.0
+    assert "hung right of your holds for 1.4 s" in tips[0].message
+    assert "flag your free leg out to the left" in tips[0].message
+    assert tips[0].evidence == {"side": "right", "duration_s": 1.4, "max_offset": 0.114}
+
+
+def test_barn_door_one_tip_per_stretch():
+    tips = barn_door(off_balance((1.0, 2.0, "left", 0.1), (5.0, 6.0, "right", 0.2)))
+
+    assert [(tip.time_s, tip.evidence["side"]) for tip in tips] == [(1.0, "left"), (5.0, "right")]
+
+
+def test_barn_door_quiet_when_balanced():
+    assert barn_door(off_balance()) == []
+
+
+def test_barn_door_quiet_without_holds():
+    # No labels uploaded, so there's no route at all.
+    assert barn_door({"metrics": {}}) == []
