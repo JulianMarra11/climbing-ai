@@ -3,7 +3,7 @@ import numpy as np
 
 from climbing.balance import balance_offsets
 from climbing.contacts import limb_contacts
-from climbing.metrics import (centre_of_mass, climber_height, fill_gaps, find_pauses, limb_angles,
+from climbing.metrics import (centre_of_mass, climber_height, fill_gaps, find_pauses, find_stretches, limb_angles,
                               path_efficiency, smooth, speeds)
 from climbing.moves import move_sequence
 
@@ -14,6 +14,7 @@ MIN_VISIBILITY = 0.0
 PAUSE_SPEED = 0.25    # torso lengths per second; slower than this counts as still
 STRAIGHT_ARM = 150    # degrees; an elbow at least this open counts as a straight arm
 OFF_BALANCE = 0.05    # of climber height; centre of mass further than this beside the holds
+OFF_BALANCE_S = 0.5   # seconds; shorter is just swinging through a move
 
 SHOULDERS, HIPS = [11, 12], [23, 24]
 
@@ -94,7 +95,19 @@ def summarize_route(clip, holds):
                   for move in moves],
         # Share of the frames with a known offset where the climber was off balance.
         "off_balance_share": _number(_share(np.abs(offsets) > OFF_BALANCE, offsets), 3),
+        "off_balance": [_off_balance_stretch(offsets, start, end, fps)
+                        for start, end in find_stretches(np.abs(offsets) > OFF_BALANCE,
+                                                         fps, OFF_BALANCE_S)],
     }
+
+
+def _off_balance_stretch(offsets, start, end, fps):
+    """One off-balance stretch for JSON: when, which side of the holds the centre
+    of mass was on, and how far at its worst (a fraction of climber height)."""
+    stretch = offsets[start:end]
+    worst = stretch[np.argmax(np.abs(stretch))]  # no NaN inside: NaN is never off balance
+    return {"start_s": _number(start / fps, 2), "end_s": _number(end / fps, 2),
+            "side": "left" if worst < 0 else "right", "max_offset": _number(abs(worst), 3)}
 
 
 def _share(condition, values):

@@ -127,24 +127,31 @@ def speeds(track, fps):
     return result
 
 
-def find_pauses(speeds, fps, threshold, min_seconds=0.5):
-    """Find stretches where speed stays below threshold for at least min_seconds.
+def find_stretches(condition, fps, min_seconds):
+    """Find stretches of frames where condition (a list of True/False, one per frame)
+    stays True for at least min_seconds.
 
     Returns a list of (start, end) frame ranges that work like slices: end is
-    the first frame after the pause. NaN speeds end a pause."""
+    the first frame after the stretch."""
     min_frames = round(min_seconds * fps)
-    pauses = []
+    stretches = []
     start = None
-    # The extra NaN at the end closes a pause that runs to the end of the clip.
-    for i, speed in enumerate([*speeds, np.nan]):
-        still = speed < threshold  # False for NaN, so unknown speed is never "still"
-        if still and start is None:
+    # The extra False at the end closes a stretch that runs to the end of the clip.
+    for i, true in enumerate([*condition, False]):
+        if true and start is None:
             start = i
-        elif not still and start is not None:
+        elif not true and start is not None:
             if i - start >= min_frames:
-                pauses.append((start, i))
+                stretches.append((start, i))
             start = None
-    return pauses
+    return stretches
+
+
+def find_pauses(speeds, fps, threshold, min_seconds=0.5):
+    """Find stretches where speed stays below threshold for at least min_seconds,
+    as (start, end) slices. NaN speeds end a pause."""
+    # NaN < threshold is False, so unknown speed is never "still".
+    return find_stretches(np.asarray(speeds, dtype=float) < threshold, fps, min_seconds)
 
 
 def path_length(track):

@@ -1,6 +1,6 @@
 import numpy as np
 
-from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, find_pauses, joint_angle, limb_angles,
+from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, find_pauses, find_stretches, joint_angle, limb_angles,
                               path_efficiency, path_length, segment_point, smooth, speeds)
 
 nan = np.nan  # shorthand so the test data is easy to read
@@ -287,6 +287,17 @@ def test_speeds_unknown_around_a_missing_point():
 
 
 FPS = 10  # with min_seconds=0.5, a pause must last at least 5 frames
+
+
+def test_find_stretches_of_true():
+    condition = [False, True, True, True, False, True]
+
+    # min 2 frames: the first stretch counts, the single True at the end doesn't.
+    assert find_stretches(condition, fps=10, min_seconds=0.2) == [(1, 4)]
+
+
+def test_find_stretches_runs_to_the_end():
+    assert find_stretches([False, True, True], fps=10, min_seconds=0.2) == [(1, 3)]
 
 
 def test_find_pauses_whole_clip_still():

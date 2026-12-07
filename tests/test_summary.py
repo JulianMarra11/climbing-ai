@@ -135,4 +135,20 @@ def test_summarize_route_on_a_still_climber():
                                  ("left_foot", 2, "volume"), ("right_foot", 2, "volume")]]
     # Symmetric body, so the centre of mass is at x=0.5, between the holds.
     assert route["off_balance_share"] == 0
+    assert route["off_balance"] == []
     json.dumps(route)  # no NaN or numpy types that would break the API response
+
+
+def test_summarize_route_finds_barn_door():
+    # Same still climber, but only the left hand and left foot are on holds, and
+    # those holds' centres are at x=0.39: the centre of mass (x=0.5) hangs to the right.
+    clip = {"fps": 10.0, "width": 1000, "height": 1000,
+            "poses": [as_pose(i, upright_climber()) for i in range(10)]}
+    holds = [Hold("jug", 0.30, 0.50, 0.48, 0.60),
+             Hold("edge", 0.30, 0.95, 0.48, 1.00)]
+
+    route = summarize_route(clip, holds)
+
+    assert route["off_balance_share"] == 1
+    assert route["off_balance"] == [{"start_s": 0, "end_s": 1, "side": "right",
+                                     "max_offset": round(110 / (750 / 0.779), 3)}]

@@ -58,7 +58,7 @@ To also get the moves and balance on a route, label the holds on the clip's firs
 curl -F video=@climb.mov -F holds=@climb-first-frame.png.holds.json http://127.0.0.1:8000/analyze
 ```
 
-The response then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height) and `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used.
+The response then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height) `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used, and `off_balance`, each stretch of at least 0.5 s when it did (with the side and the worst offset).
 
 ```bash
 .venv/bin/uvicorn backend.main:app --reload
