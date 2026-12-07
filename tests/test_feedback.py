@@ -1,5 +1,5 @@
 import climbing.feedback
-from climbing.feedback import Tip, barn_door, bent_arms, give_feedback, long_pause, rule, wasted_movement
+from climbing.feedback import Tip, barn_door, bent_arms, big_reach, give_feedback, long_pause, rule, wasted_movement
 
 
 def says(*tips):
@@ -184,3 +184,38 @@ def test_barn_door_quiet_when_balanced():
 def test_barn_door_quiet_without_holds():
     # No labels uploaded, so there's no route at all.
     assert barn_door({"metrics": {}}) == []
+
+
+# big_reach
+
+def moves(*items):
+    return {"route": {"moves": [
+        {"limb": limb, "hold": 1, "from_hold": 0, "start_s": start, "end_s": start + 1,
+         "reach": reach} for limb, start, reach in items]}}
+
+
+def test_big_reach_triggers():
+    tips = big_reach(moves(("right_hand", 4.0, 0.75)))
+
+    assert len(tips) == 1
+    assert tips[0].rule == "big_reach"
+    assert tips[0].time_s == 4.0
+    assert "right hand reached 75% of your height" in tips[0].message
+    assert tips[0].evidence == {"limb": "right_hand", "from_hold": 0, "hold": 1,
+                                "reach": 0.75, "threshold": 0.6}
+
+
+def test_big_reach_quiet_for_normal_reach():
+    assert big_reach(moves(("left_hand", 1.0, 0.4), ("left_hand", 2.0, 0.6))) == []
+
+
+def test_big_reach_ignores_feet():
+    assert big_reach(moves(("left_foot", 1.0, 0.9))) == []
+
+
+def test_big_reach_ignores_first_contact():
+    assert big_reach(moves(("left_hand", 0.0, None))) == []  # no previous hold
+
+
+def test_big_reach_without_holds():
+    assert big_reach({"metrics": {}}) == []

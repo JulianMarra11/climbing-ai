@@ -120,3 +120,28 @@ def barn_door(summary):
             stretch["start_s"],
             {"side": side, "duration_s": seconds, "max_offset": stretch["max_offset"]}))
     return tips
+
+
+BIG_REACH = 0.6  # of climber height, hold to hold for one hand
+
+
+@rule
+def big_reach(summary):
+    """A hand move between holds far apart for the climber's size: usually a sign
+    the feet stayed low. One tip per move, at the moment the hand arrived."""
+    tips = []
+    for move in summary.get("route", {}).get("moves", []):
+        if not move["limb"].endswith("_hand"):
+            continue  # big foot moves are a different story (high steps), not this rule
+        reach = move["reach"]
+        if reach is None or reach <= BIG_REACH:
+            continue
+        hand = move["limb"].replace("_", " ")
+        tips.append(Tip(
+            "big_reach",
+            f"Your {hand} reached {reach:.0%} of your height to get to this hold. "
+            "Step your feet up first so the hold comes to you, instead of stretching for it.",
+            move["start_s"],
+            {"limb": move["limb"], "from_hold": move["from_hold"], "hold": move["hold"],
+             "reach": reach, "threshold": BIG_REACH}))
+    return tips
