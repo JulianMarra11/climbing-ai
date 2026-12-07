@@ -3,7 +3,7 @@ import pytest
 
 from climbing.holds import Hold
 from climbing.metrics import climber_height
-from climbing.moves import hold_centre, move_sequence
+from climbing.moves import hand_route_length, hold_centre, move_sequence
 
 # Three holds on a 100 x 100 frame, centred at (20, 80), (20, 50) and (60, 80) pixels.
 HOLDS = [
@@ -96,3 +96,28 @@ def test_move_sequence_unknown_height_gives_no_reach():
 
     assert moves[1]["from_hold"] == 0
     assert moves[1]["reach"] is None
+
+
+# hand_route_length (HOLDS centres: 0 at (20, 80), 1 at (20, 50), 2 at (60, 80))
+
+def hand(limb, hold, start):
+    return {"limb": limb, "hold": hold, "start": start}
+
+
+def test_hand_route_length_follows_the_hands():
+    moves = [hand("left_hand", 0, 0), hand("right_hand", 1, 5), hand("left_hand", 2, 9)]
+
+    # (20, 80) -> (20, 50) is 30 px, then (20, 50) -> (60, 80) is 50 px.
+    assert hand_route_length(moves, HOLDS, 100, 100) == pytest.approx(80)
+
+
+def test_hand_route_length_skips_matching_and_feet():
+    moves = [hand("left_hand", 0, 0), hand("right_hand", 0, 2),   # matched on hold 0
+             hand("left_foot", 2, 3),                              # feet don't count
+             hand("left_hand", 1, 6), hand("left_hand", 1, 9)]     # re-grip on hold 1
+
+    assert hand_route_length(moves, HOLDS, 100, 100) == pytest.approx(30)
+
+
+def test_hand_route_length_one_hold_is_zero():
+    assert hand_route_length([hand("left_hand", 0, 0)], HOLDS, 100, 100) == 0

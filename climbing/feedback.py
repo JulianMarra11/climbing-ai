@@ -89,19 +89,28 @@ MIN_PATH_EFFICIENCY = 0.5  # straight-line distance / distance travelled by the 
 
 @rule
 def wasted_movement(summary):
-    """The centre of mass travelled much further than the route needed."""
-    efficiency = summary.get("metrics", {}).get("path_efficiency")
+    """The centre of mass travelled much further than the route needed.
+
+    With labelled holds it compares with the hold-to-hold path the hands took
+    (route.path_efficiency), so a zigzag route isn't held against the climber;
+    otherwise with the straight line from start to finish (metrics.path_efficiency)."""
+    efficiency = summary.get("route", {}).get("path_efficiency")
+    compared_to, distance = "holds", "path between your holds"
+    if efficiency is None:
+        efficiency = summary.get("metrics", {}).get("path_efficiency")
+        compared_to, distance = "straight_line", "straight-line distance of the climb"
     # 0 means the clip ended where it started (say, climbed up and down-climbed):
     # there's no straight line to compare with, and 1 / 0 would crash.
     if efficiency is None or efficiency <= 0 or efficiency >= MIN_PATH_EFFICIENCY:
         return []
     return [Tip(
         "wasted_movement",
-        f"Your hips travelled about {1 / efficiency:.1f} times the straight-line distance "
-        "of the climb. Plan each move before you make it and move your body once, "
-        "instead of shuffling and readjusting on the wall.",
+        f"Your hips travelled about {1 / efficiency:.1f} times the {distance}. Plan each "
+        "move before you make it and move your body once, instead of shuffling and "
+        "readjusting on the wall.",
         None,
-        {"path_efficiency": efficiency, "threshold": MIN_PATH_EFFICIENCY})]
+        {"path_efficiency": efficiency, "compared_to": compared_to,
+         "threshold": MIN_PATH_EFFICIENCY})]
 
 
 @rule

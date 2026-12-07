@@ -134,8 +134,9 @@ def test_wasted_movement_triggers():
     assert len(tips) == 1
     assert tips[0].rule == "wasted_movement"
     assert tips[0].time_s is None
-    assert "4.0 times" in tips[0].message  # 1 / 0.25
-    assert tips[0].evidence == {"path_efficiency": 0.25, "threshold": 0.5}
+    assert "4.0 times the straight-line distance" in tips[0].message  # 1 / 0.25
+    assert tips[0].evidence == {"path_efficiency": 0.25, "compared_to": "straight_line",
+                                "threshold": 0.5}
 
 
 def test_wasted_movement_quiet_for_direct_climb():
@@ -146,6 +147,29 @@ def test_wasted_movement_quiet_for_direct_climb():
 def test_wasted_movement_unknown_efficiency():
     assert wasted_movement(efficiency(None)) == []
     assert wasted_movement({}) == []
+
+
+def test_wasted_movement_prefers_the_route():
+    # A zigzag route: poor against a straight line, fine against the holds.
+    summary = {"metrics": {"path_efficiency": 0.3}, "route": {"path_efficiency": 0.76}}
+
+    assert wasted_movement(summary) == []
+
+
+def test_wasted_movement_against_the_route_triggers():
+    summary = {"metrics": {"path_efficiency": 0.2}, "route": {"path_efficiency": 0.4}}
+
+    tips = wasted_movement(summary)
+
+    assert "2.5 times the path between your holds" in tips[0].message
+    assert tips[0].evidence["compared_to"] == "holds"
+
+
+def test_wasted_movement_falls_back_without_a_route_path():
+    # Holds labelled, but the hands never went from one to another.
+    summary = {"metrics": {"path_efficiency": 0.25}, "route": {"path_efficiency": None}}
+
+    assert wasted_movement(summary)[0].evidence["compared_to"] == "straight_line"
 
 
 def test_wasted_movement_ignores_round_trip():

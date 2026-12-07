@@ -4,8 +4,8 @@ import numpy as np
 from climbing.balance import balance_offsets
 from climbing.contacts import LIMBS, in_hold, limb_contacts
 from climbing.metrics import (centre_of_mass, climber_height, fill_gaps, find_pauses, find_stretches, limb_angles,
-                              path_efficiency, smooth, speeds)
-from climbing.moves import move_sequence
+                              path_efficiency, path_length, smooth, speeds)
+from climbing.moves import hand_route_length, move_sequence
 
 # Keep MediaPipe's guesses for hidden points (a foot behind a leg, say). The centre of
 # mass needs every point, and dropping the whole frame whenever one is hidden lost
@@ -148,8 +148,15 @@ def summarize_route(clip, holds):
     contacts = limb_contacts(points, holds, fps)
     moves = move_sequence(contacts, holds, width, height, body_height)
     offsets = balance_offsets(points, contacts, holds, width, height, body_height)
+    # Hips path compared with the hold-to-hold path rather than a straight line,
+    # which no zigzag route could match. Can be above 1: hips travel less than hands.
+    pixels = points * [width, height]
+    hips_path = path_length([centre_of_mass(frame) for frame in pixels])
+    route_path = hand_route_length(moves, holds, width, height)
+    route_efficiency = route_path / hips_path if route_path > 0 and hips_path > 0 else np.nan
     return {
         "climber_height_px": _number(body_height, 1),
+        "path_efficiency": _number(route_efficiency, 3),
         "moves": [{"limb": move["limb"],
                    "hold": move["hold"],
                    "hold_type": holds[move["hold"]].type,

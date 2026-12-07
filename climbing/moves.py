@@ -31,3 +31,17 @@ def move_sequence(contacts, holds, width, height, climber_height):
     # Ties (two limbs landing on the same frame) keep LIMBS order: hands before feet.
     moves.sort(key=lambda move: move["start"])
     return moves
+
+
+def hand_route_length(moves, holds, width, height):
+    """Pixels from hold to hold along the holds the hands used, in the order they
+    were grabbed: roughly the shortest path the body had to follow, so a
+    zigzag route isn't mistaken for wasted movement. moves is from move_sequence
+    (sorted by start); a hold grabbed twice in a row (re-gripping, or matching
+    with the other hand) adds nothing."""
+    visited = []
+    for move in moves:
+        if move["limb"].endswith("_hand") and (not visited or visited[-1] != move["hold"]):
+            visited.append(move["hold"])
+    return sum(math.dist(hold_centre(holds[a], width, height), hold_centre(holds[b], width, height))
+               for a, b in zip(visited, visited[1:]))

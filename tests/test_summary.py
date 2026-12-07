@@ -138,6 +138,7 @@ def test_summarize_route_on_a_still_climber():
                                  ("left_foot", 2, "volume"), ("right_foot", 2, "volume")]]
     # Symmetric body, so the centre of mass is at x=0.5, between the holds.
     assert route["off_balance_share"] == 0
+    assert route["path_efficiency"] is None  # no hand went from one hold to another
     assert route["off_balance"] == []
     json.dumps(route)  # no NaN or numpy types that would break the API response
 
@@ -242,3 +243,18 @@ def test_summarize_clip_reports_the_climb(monkeypatch):
     # pulls the knuckles off JUG's edge at 2.3 s, before the feet land at 2.6 s.
     assert summary["route"]["climb"] == {"start_s": 0.4, "end_s": 2.3}
     assert seen["with_pose"] == 19  # the metrics only saw the climb, not all 30 frames
+
+
+def test_summarize_route_path_efficiency_against_the_holds():
+    # 1 s on the start hold, then the whole body moves 0.2 of the frame straight up
+    # and the left hand takes the next hold, 200 px above.
+    heights = [0.0] * 10 + [0.2] * 10
+    clip = {"fps": 10.0, "width": 1000, "height": 1000,
+            "poses": [as_pose(i, upright_climber(h)) for i, h in enumerate(heights)]}
+    holds = [Hold("jug", 0.40, 0.50, 0.50, 0.60),   # left knuckles at y 0.55
+             Hold("jug", 0.40, 0.30, 0.50, 0.40)]   # left knuckles at y 0.35
+
+    route = summarize_route(clip, holds)
+
+    # Hips went 200 px straight up and the holds are 200 px apart: no wasted movement.
+    assert route["path_efficiency"] == 1
