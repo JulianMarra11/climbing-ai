@@ -1,3 +1,7 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -45,3 +49,16 @@ def test_export_first_frame_unreadable_video(tmp_path):
 
     with pytest.raises(VideoError):
         export_first_frame(video)
+
+
+def test_export_first_frame_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="No such file"):
+        export_first_frame(tmp_path / "climb.mov")
+
+
+def test_frames_command_prints_one_line_for_missing_file(tmp_path):
+    result = subprocess.run([sys.executable, "-m", "climbing.frames", str(tmp_path / "climb.mov")],
+                            capture_output=True, text=True, cwd=Path(__file__).parent.parent)
+
+    assert result.returncode == 1
+    assert result.stderr.strip() == f"No such file: {tmp_path / 'climb.mov'}"  # no traceback

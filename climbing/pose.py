@@ -51,6 +51,9 @@ def pose_stream(source):
 
     image is the BGR frame from OpenCV and pose is a PoseFrame.
     """
+    if not Path(source).is_file():
+        # Without this, OpenCV just "can't read" it and we'd blame the video format.
+        raise FileNotFoundError(f"No such file: {source}")
     if not MODEL.is_file():
         raise ValueError(f"Download the pose model into this folder first: {MODEL.parent}")
     vision = mp.tasks.vision

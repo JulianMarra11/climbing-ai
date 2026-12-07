@@ -15,6 +15,9 @@ def export_first_frame(video, output=None):
     """
     video = Path(video)
     output = Path(output) if output else video.with_name(video.stem + "-first-frame.png")
+    if not video.is_file():
+        # Without this, OpenCV just "can't read" it and we'd blame the video format.
+        raise FileNotFoundError(f"No such file: {video}")
     cap = cv2.VideoCapture(str(video))
     try:
         ok, image = cap.read()
@@ -31,4 +34,7 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) != 2:
         sys.exit("Usage: python -m climbing.frames path/to/climb.mov")
-    print(f"Saved {export_first_frame(Path(sys.argv[1]).expanduser())}")
+    try:
+        print(f"Saved {export_first_frame(Path(sys.argv[1]).expanduser())}")
+    except (ValueError, OSError, cv2.error) as error:
+        sys.exit(str(error))  # one clear line instead of a traceback

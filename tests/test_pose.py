@@ -2,10 +2,11 @@ from collections import deque
 from contextlib import contextmanager
 
 import numpy as np
+import pytest
 
 from climbing.overlay import draw_pose
 import climbing.pose
-from climbing.pose import Landmark, PoseFrame, extract_poses
+from climbing.pose import Landmark, PoseFrame, extract_poses, pose_stream
 
 LEFT_HIP, RIGHT_HIP = 23, 24
 
@@ -94,3 +95,9 @@ def test_extract_poses_reports_fps_and_frame_size(monkeypatch):
         {"index": 0, "t_ms": 0, "landmarks": None},
         {"index": 1, "t_ms": 33, "landmarks": None},
     ]}
+
+
+def test_pose_stream_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="No such file"):
+        with pose_stream(tmp_path / "climb.mov"):
+            pass
