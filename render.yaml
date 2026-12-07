@@ -1,0 +1,8 @@
+# Render Blueprint: in the Render dashboard, New > Blueprint, then pick this repo.
+services:
+  - type: web
+    name: climbing-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true  # redeploy on every push to main

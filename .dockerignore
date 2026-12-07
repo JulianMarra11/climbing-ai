@@ -1,0 +1,16 @@
+# Keep the build context small and free of local files: only what the Dockerfile copies matters.
+.git
+.github
+.venv
+.claude
+__pycache__
+.pytest_cache
+.env
+data
+docs
+tests
+*.task
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.png
+*.holds.json
