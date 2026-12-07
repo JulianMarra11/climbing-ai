@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Climbing AI</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f8f5b; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { margin-bottom: 0.25rem; }
+  .lead { margin-top: 0; opacity: 0.75; }
+  form { display: grid; gap: 1rem; margin: 1.5rem 0; }
+  label { display: grid; gap: 0.25rem; font-weight: 600; }
+  label small { font-weight: 400; opacity: 0.75; }
+  button { justify-self: start; padding: 0.6rem 1.4rem; font: inherit; border: 0; border-radius: 6px;
+           background: var(--accent); color: white; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  #status { min-height: 1.5rem; }
+  .error { color: #c0392b; }
+  ol { padding-left: 1.25rem; }
+  li { margin-bottom: 0.75rem; }
+  .when { font-weight: 600; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
+  dt { opacity: 0.75; }
+  dd { margin: 0; }
+</style>
+</head>
+<body>
+<h1>Climbing AI</h1>
+<p class="lead">Upload a video of a climb filmed from a still camera to get coaching tips.</p>
+
+<form id="upload">
+  <label>Climbing video
+    <input type="file" name="video" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" required>
+  </label>
+  <label>Hold labels <small>(optional: the .holds.json from hold_labeler.py, for balance and reach tips)</small>
+    <input type="file" name="holds" accept=".json,application/json">
+  </label>
+  <button type="submit">Analyze</button>
+</form>
+
+<p id="status" role="status"></p>
+<section id="results" hidden>
+  <h2>Tips</h2>
+  <ol id="tips"></ol>
+  <h2>Numbers</h2>
+  <dl id="numbers"></dl>
+</section>
+
+<script>
+const form = document.getElementById("upload");
+const status = document.getElementById("status");
+const results = document.getElementById("results");
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();  // send it with fetch instead of leaving the page
+  const data = new FormData(form);
+  if (!data.get("holds").size) data.delete("holds");  // no labels file chosen
+  form.querySelector("button").disabled = true;
+  results.hidden = true;
+  status.className = "";
+  status.textContent = "Analyzing… this takes about as long as the video.";
+  try {
+    const response = await fetch("/analyze", { method: "POST", body: data });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail || `Something went wrong (${response.status}).`);
+    show(body);
+    status.textContent = "";
+  } catch (error) {
+    status.className = "error";
+    status.textContent = error.message;
+  } finally {
+    form.querySelector("button").disabled = false;
+  }
+});
+
+function show(body) {
+  // textContent, never innerHTML: the page never runs text that came back from the server.
+  const tips = document.getElementById("tips");
+  tips.replaceChildren();
+  for (const tip of body.feedback) {
+    const item = document.createElement("li");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = tip.time_s === null ? "Whole climb: " : `At ${tip.time_s.toFixed(1)} s: `;
+    item.append(when, tip.message);
+    tips.append(item);
+  }
+  if (!body.feedback.length) tips.append(Object.assign(document.createElement("li"), {
+    textContent: "No tips for this climb. Nice!" }));
+
+  const m = body.metrics;
+  const rows = [
+    ["Duration", m.duration_s === null ? "unknown" : `${m.duration_s} s`],
+    ["Pose found in", `${body.frames_with_pose} of ${body.frames} frames`],
+    ["Time paused", m.time_paused_s === null ? "unknown" : `${m.time_paused_s} s`],
+    ["Moves", body.route ? body.route.moves.length : "upload hold labels to see moves"],
+  ];
+  const numbers = document.getElementById("numbers");
+  numbers.replaceChildren();
+  for (const [name, value] of rows) {
+    numbers.append(Object.assign(document.createElement("dt"), { textContent: name }),
+                   Object.assign(document.createElement("dd"), { textContent: value }));
+  }
+  results.hidden = false;
+}
+</script>
+</body>
+</html>

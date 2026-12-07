@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
@@ -15,6 +16,13 @@ VIDEO_TYPES = {".mp4", ".mov", ".m4v"}
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 CHUNK_BYTES = 1024 * 1024  # copy the upload 1 MB at a time
 MAX_LABELS_BYTES = 1024 * 1024  # a labels file with hundreds of holds is still only a few KB
+UPLOAD_PAGE = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def upload_page():
+    """The upload page: a plain HTML form that sends the video to /analyze."""
+    return FileResponse(UPLOAD_PAGE)
 
 
 @app.get("/healthz")
