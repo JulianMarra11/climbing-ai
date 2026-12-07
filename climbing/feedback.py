@@ -82,3 +82,23 @@ def bent_arms(summary):
         None,
         {"straight_arm_share": {side: shares[side] for side in low},
          "threshold": MIN_STRAIGHT_ARM_SHARE})]
+
+
+MIN_PATH_EFFICIENCY = 0.5  # straight-line distance / distance travelled by the centre of mass
+
+
+@rule
+def wasted_movement(summary):
+    """The centre of mass travelled much further than the route needed."""
+    efficiency = summary.get("metrics", {}).get("path_efficiency")
+    # 0 means the clip ended where it started (say, climbed up and down-climbed):
+    # there's no straight line to compare with, and 1 / 0 would crash.
+    if efficiency is None or efficiency <= 0 or efficiency >= MIN_PATH_EFFICIENCY:
+        return []
+    return [Tip(
+        "wasted_movement",
+        f"Your hips travelled about {1 / efficiency:.1f} times the straight-line distance "
+        "of the climb. Plan each move before you make it and move your body once, "
+        "instead of shuffling and readjusting on the wall.",
+        None,
+        {"path_efficiency": efficiency, "threshold": MIN_PATH_EFFICIENCY})]

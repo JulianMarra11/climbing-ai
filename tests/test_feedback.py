@@ -1,5 +1,5 @@
 import climbing.feedback
-from climbing.feedback import Tip, bent_arms, give_feedback, long_pause, rule
+from climbing.feedback import Tip, bent_arms, give_feedback, long_pause, rule, wasted_movement
 
 
 def says(*tips):
@@ -120,3 +120,33 @@ def test_bent_arms_ignores_unseen_arm():
 
 def test_bent_arms_without_metrics():
     assert bent_arms({}) == []
+
+
+# wasted_movement
+
+def efficiency(value):
+    return {"metrics": {"path_efficiency": value}}
+
+
+def test_wasted_movement_triggers():
+    tips = wasted_movement(efficiency(0.25))
+
+    assert len(tips) == 1
+    assert tips[0].rule == "wasted_movement"
+    assert tips[0].time_s is None
+    assert "4.0 times" in tips[0].message  # 1 / 0.25
+    assert tips[0].evidence == {"path_efficiency": 0.25, "threshold": 0.5}
+
+
+def test_wasted_movement_quiet_for_direct_climb():
+    assert wasted_movement(efficiency(0.8)) == []
+    assert wasted_movement(efficiency(0.5)) == []  # exactly the threshold is fine
+
+
+def test_wasted_movement_unknown_efficiency():
+    assert wasted_movement(efficiency(None)) == []
+    assert wasted_movement({}) == []
+
+
+def test_wasted_movement_ignores_round_trip():
+    assert wasted_movement(efficiency(0.0)) == []  # no ZeroDivisionError
