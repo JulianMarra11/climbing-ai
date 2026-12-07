@@ -19,6 +19,8 @@ From the project root, run this with the path to your video:
 .venv/bin/python analyze_climb.py "path/to/climb.mov"
 ```
 
+It saves a replay next to the video with the pose drawn on, and the coaching tips shown at the moment they apply (tips about the whole climb appear at the end). The tips are also printed in the terminal. Add `--holds climb-first-frame.png.holds.json` (see [Backend](#backend) for how to make it) to also get the barn door and big reach tips.
+
 ## Use the pose data in Python
 
 `extract_poses` returns the clip's `fps`, its `width` and `height` in pixels, and `poses`: one entry per frame, ready to turn into JSON. `landmarks` is `None` when no climber was found; otherwise it holds MediaPipe's 33 body points, with `x` and `y` as fractions of the frame size.

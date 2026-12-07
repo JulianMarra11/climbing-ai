@@ -1,7 +1,8 @@
-"""Draw a single climber's pose on a local video.
+"""Draw a climber's pose and coaching tips on a local video.
 
 Command-line wrapper: the work happens in the climbing package.
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -11,9 +12,12 @@ from climbing.replay import analyze
 
 
 def main():
-    if len(sys.argv) > 1:
-        filename = sys.argv[1]
-    else:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("video", nargs="?", help="the climb; a file picker opens if left out")
+    parser.add_argument("--holds", help="the .holds.json labelled on this clip's first frame")
+    args = parser.parse_args()
+    filename = args.video
+    if not filename:
         import tkinter as tk
         from tkinter import filedialog
         root = tk.Tk()
@@ -23,7 +27,8 @@ def main():
         finally:
             root.destroy()
     if filename:
-        analyze(Path(filename).expanduser().resolve())
+        holds = Path(args.holds).expanduser() if args.holds else None
+        analyze(Path(filename).expanduser().resolve(), holds)
 
 
 if __name__ == "__main__":
