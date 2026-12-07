@@ -177,6 +177,11 @@ def path_efficiency(track):
 # Drillis & Contini (1966): the ankle is at 0.039 and the shoulder at 0.818 of
 # standing height, so ankle -> knee -> hip -> shoulder covers 0.779 of it.
 ANKLE_TO_SHOULDER = 0.779
+# A limb pointing at the camera looks shorter, never longer, so the typical (median)
+# length underestimates it. On a real climb the 75th percentile matched the climber
+# standing straight at the wall within 1%; the 90th overshot by 10% (and by 45% when
+# walking up close to the camera was included).
+HEIGHT_PERCENTILE = 75
 
 
 def climber_height(points, width, height):
@@ -185,8 +190,9 @@ def climber_height(points, width, height):
 
     Climbers are rarely standing straight, so instead of measuring top to bottom
     this adds up the shin, thigh and trunk lengths, which stay the same however
-    the body bends. Each is the median over the whole clip (both sides pooled),
-    so a few bad frames don't matter."""
+    the body bends. Each is the HEIGHT_PERCENTILE over the whole clip (both sides
+    pooled): high enough to skip frames where the limb is foreshortened, low
+    enough that a few bad frames don't matter."""
     pixels = np.asarray(points, dtype=float) * [width, height]
 
     def lengths(start, end):
@@ -202,6 +208,6 @@ def climber_height(points, width, height):
     total = 0.0
     for values in parts:
         if np.isnan(values).all():
-            return np.nan  # np.nanmedian would warn and give NaN anyway
-        total += np.nanmedian(values)
+            return np.nan  # np.nanpercentile would warn and give NaN anyway
+        total += np.nanpercentile(values, HEIGHT_PERCENTILE)
     return float(total / ANKLE_TO_SHOULDER)

@@ -40,6 +40,19 @@ def test_climber_height_ignores_one_bad_frame():
     assert climber_height(points, 100, 100) == pytest.approx(70 / 0.779)
 
 
+def test_climber_height_ignores_foreshortened_frames():
+    straight = standing_pose()
+    towards_camera = standing_pose()
+    for ankle, knee in [(27, 25), (28, 26)]:
+        towards_camera[0, ankle, 1] = 0.8   # shin looks 15 long instead of 20
+        towards_camera[0, knee, 1] = 0.65   # thigh looks 15 long instead of 20
+    points = np.concatenate([straight, straight, towards_camera, towards_camera])
+
+    # Half the frames look short. The median would land between short and true
+    # (shin + thigh 35 instead of 40); a high percentile still finds the true length.
+    assert climber_height(points, 100, 100) == pytest.approx(70 / 0.779)
+
+
 def test_climber_height_unknown_without_legs():
     points = standing_pose()
     points[0, 25:29] = np.nan  # both knees and ankles missing
