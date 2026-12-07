@@ -1,5 +1,5 @@
 import climbing.feedback
-from climbing.feedback import Tip, give_feedback, long_pause, rule
+from climbing.feedback import Tip, bent_arms, give_feedback, long_pause, rule
 
 
 def says(*tips):
@@ -85,3 +85,38 @@ def test_long_pause_one_tip_per_long_pause():
 
 def test_long_pause_without_metrics():
     assert long_pause({}) == []
+
+
+# bent_arms
+
+def arm_shares(left, right):
+    return {"metrics": {"straight_arm_share": {"left": left, "right": right}}}
+
+
+def test_bent_arms_triggers_for_one_arm():
+    tips = bent_arms(arm_shares(0.1, 0.6))
+
+    assert len(tips) == 1
+    assert tips[0].rule == "bent_arms"
+    assert tips[0].time_s is None  # about the whole climb
+    assert "your left arm" in tips[0].message
+    assert tips[0].evidence == {"straight_arm_share": {"left": 0.1}, "threshold": 0.3}
+
+
+def test_bent_arms_triggers_once_for_both_arms():
+    tips = bent_arms(arm_shares(0.1, 0.2))
+
+    assert len(tips) == 1
+    assert "both arms" in tips[0].message
+
+
+def test_bent_arms_quiet_with_straight_arms():
+    assert bent_arms(arm_shares(0.5, 0.3)) == []  # exactly the threshold is fine
+
+
+def test_bent_arms_ignores_unseen_arm():
+    assert bent_arms(arm_shares(None, 0.6)) == []
+
+
+def test_bent_arms_without_metrics():
+    assert bent_arms({}) == []

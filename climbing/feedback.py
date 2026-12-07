@@ -59,3 +59,26 @@ def long_pause(summary):
                 pause["start_s"],
                 {"pause_s": seconds, "threshold_s": LONG_PAUSE_S}))
     return tips
+
+
+MIN_STRAIGHT_ARM_SHARE = 0.3  # of the climb; less means mostly hanging on bent arms
+
+
+@rule
+def bent_arms(summary):
+    """Arms bent for most of the climb: holding on with the biceps instead of the skeleton.
+    One whole-climb tip naming whichever arms are below the threshold."""
+    shares = summary.get("metrics", {}).get("straight_arm_share", {})
+    # None means the elbow was never seen, so there's nothing to judge.
+    low = [side for side in ("left", "right")
+           if shares.get(side) is not None and shares[side] < MIN_STRAIGHT_ARM_SHARE]
+    if not low:
+        return []
+    arms = "both arms" if len(low) == 2 else f"your {low[0]} arm"
+    return [Tip(
+        "bent_arms",
+        f"You climbed with {arms} bent most of the time. Between moves, hang from straight "
+        "arms and push with your legs: bent arms tire your biceps much faster.",
+        None,
+        {"straight_arm_share": {side: shares[side] for side in low},
+         "threshold": MIN_STRAIGHT_ARM_SHARE})]
