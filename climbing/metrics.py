@@ -30,13 +30,19 @@ def smooth(values, window=5):
     in the window around it; NaN stays NaN."""
     values = np.array(values, dtype=float)
     result = np.full(len(values), np.nan)
+    if len(values) == 0:
+        return result  # no frames: nothing to make windows from
     half = window // 2
-    for i in range(len(values)):
-        if np.isnan(values[i]):
-            continue
-        # max(0, ...) because a negative start would wrap around to the end of the array.
-        nearby = values[max(0, i - half): i + half + 1]
-        result[i] = np.nanmean(nearby)
+    # Pad both ends with NaN, which nanmean ignores, so the windows at the
+    # edges just average fewer values. Then look at every window at once: a
+    # (frames, window) view of the same memory, with no copying and no Python
+    # loop over frames, which made this the slowest step of the whole summary.
+    padded = np.pad(values, half, constant_values=np.nan)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * half + 1)
+    known = ~np.isnan(values)
+    # Only windows around a known value: they always hold at least that value,
+    # so nanmean never averages nothing.
+    result[known] = np.nanmean(windows[known], axis=1)
     return result
 
 

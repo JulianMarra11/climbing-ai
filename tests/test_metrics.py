@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from climbing.metrics import (SEGMENTS, centre_of_mass, fill_gaps, find_pauses, find_stretches, joint_angle, limb_angles,
                               path_efficiency, path_length, segment_point, smooth, speeds)
@@ -82,6 +83,34 @@ def test_smooth_keeps_gaps_and_ignores_them_in_averages():
 
     # A missing frame stays missing; its neighbours average only the real values.
     np.testing.assert_allclose(result, [2, nan, 5, 5])
+
+
+def slow_smooth(values, window=5):
+    """smooth() as it first was: one Python loop step per frame. Kept as the
+    reference the fast version must match."""
+    values = np.array(values, dtype=float)
+    result = np.full(len(values), np.nan)
+    half = window // 2
+    for i in range(len(values)):
+        if not np.isnan(values[i]):
+            result[i] = np.nanmean(values[max(0, i - half): i + half + 1])
+    return result
+
+
+@pytest.mark.parametrize("window", [1, 3, 5, 4])  # 4: an even window acts like 5
+def test_smooth_matches_the_simple_loop_exactly(window):
+    rng = np.random.default_rng(0)
+    values = rng.normal(size=500)
+    values[rng.random(500) < 0.2] = nan  # missing frames, some in runs
+    values[:3] = nan                     # and at both ends
+    values[-2:] = nan
+
+    np.testing.assert_array_equal(smooth(values, window), slow_smooth(values, window))
+
+
+def test_smooth_handles_empty_and_all_missing():
+    assert len(smooth([])) == 0
+    np.testing.assert_array_equal(smooth([nan, nan, nan]), [nan, nan, nan])
 
 
 def test_smooth_does_not_modify_its_input():
