@@ -4,6 +4,8 @@ import Foundation
 nonisolated enum RecordingStep: Equatable {
     /// Camera on, waiting for the record button.
     case ready
+    /// Record was pressed with a countdown, giving time to walk to the wall. Filming starts at `endsAt`.
+    case countingDown(endsAt: Date)
     /// Filming; the timer counts up from `startedAt`.
     case recording(startedAt: Date)
     /// Filming stopped: the take replays and the climber confirms it or redoes it.
@@ -17,9 +19,35 @@ nonisolated enum RecordingStep: Equatable {
 nonisolated struct RecordingFlow {
     private(set) var step: RecordingStep = .ready
 
-    mutating func start(at time: Date) {
+    /// Starts filming now, or after `countdown` seconds.
+    mutating func start(at time: Date, countdown: TimeInterval = 0) {
         guard step == .ready else { return }
-        step = .recording(startedAt: time)
+        if countdown > 0 {
+            step = .countingDown(endsAt: time + countdown)
+        } else {
+            step = .recording(startedAt: time)
+        }
+    }
+
+    /// Called often while the screen is showing (e.g. every frame).
+    /// Returns true at the moment the countdown runs out, so the caller starts the camera recording.
+    @discardableResult
+    mutating func tick(at time: Date) -> Bool {
+        guard case .countingDown(let endsAt) = step, time >= endsAt else { return false }
+        step = .recording(startedAt: endsAt)
+        return true
+    }
+
+    /// Stops a countdown before filming has started.
+    mutating func cancelCountdown() {
+        guard case .countingDown = step else { return }
+        step = .ready
+    }
+
+    /// Whole seconds left to show during a countdown ("3", "2", "1"), or nil when not counting down.
+    func countdownLeft(at now: Date) -> Int? {
+        guard case .countingDown(let endsAt) = step else { return nil }
+        return max(1, Int(endsAt.timeIntervalSince(now).rounded(.up)))
     }
 
     /// Called once the camera has saved the take to `video`.
@@ -44,7 +72,7 @@ nonisolated struct RecordingFlow {
     /// Seconds to show on the timer at `now`.
     func elapsed(at now: Date) -> TimeInterval {
         switch step {
-        case .ready:
+        case .ready, .countingDown:
             0
         case .recording(let startedAt):
             max(0, now.timeIntervalSince(startedAt))

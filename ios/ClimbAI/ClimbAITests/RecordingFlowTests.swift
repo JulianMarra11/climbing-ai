@@ -38,6 +38,37 @@ struct RecordingFlowTests {
         #expect(flow.step == .recording(startedAt: start))
     }
 
+    @Test func countdownThenRecording() {
+        var flow = RecordingFlow()
+        flow.start(at: start, countdown: 10)
+        #expect(flow.step == .countingDown(endsAt: start + 10))
+        #expect(flow.countdownLeft(at: start) == 10)
+        #expect(flow.countdownLeft(at: start + 7.2) == 3)
+        #expect(flow.elapsed(at: start + 5) == 0)
+
+        #expect(flow.tick(at: start + 9.9) == false)
+        #expect(flow.step == .countingDown(endsAt: start + 10))
+
+        // The timer starts from when the countdown ended, even if the tick came a little late.
+        #expect(flow.tick(at: start + 10.03) == true)
+        #expect(flow.step == .recording(startedAt: start + 10))
+        #expect(flow.countdownLeft(at: start + 11) == nil)
+        #expect(flow.tick(at: start + 11) == false)
+    }
+
+    @Test func countdownCanBeCancelled() {
+        var flow = RecordingFlow()
+        flow.start(at: start, countdown: 5)
+        flow.start(at: start + 1)  // record pressed again: still counting down
+        #expect(flow.step == .countingDown(endsAt: start + 5))
+        flow.cancelCountdown()
+        #expect(flow.step == .ready)
+
+        flow.start(at: start)
+        flow.cancelCountdown()  // nothing to cancel while recording
+        #expect(flow.step == .recording(startedAt: start))
+    }
+
     @Test func timerCountsWhileRecordingThenHoldsTheTakesLength() {
         var flow = RecordingFlow()
         #expect(flow.elapsed(at: start + 10) == 0)
