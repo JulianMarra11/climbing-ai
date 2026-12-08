@@ -11,3 +11,8 @@ practice.png
 practice.png.holds.json
 *-first-frame.png
 *.holds.json
+
+# Xcode: per-user window state and build output, not part of the app
+xcuserdata/
+*.xcuserstate
+DerivedData/

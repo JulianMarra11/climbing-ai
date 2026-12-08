@@ -14,3 +14,5 @@ tests
 *.[mM][oO][vV]
 *.png
 *.holds.json
+# The iPhone app: the server image only needs the Python code.
+ios
