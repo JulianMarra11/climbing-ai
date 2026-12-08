@@ -5,8 +5,11 @@ import uuid
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
@@ -26,6 +29,8 @@ MAX_JOBS = 100  # finished results kept in memory; the oldest are forgotten firs
 # every frame (30 or 60 on phones): about twice as fast, and on a real clip it
 # gave the same four tips, with reaches within 1%. 10 fps missed a big reach.
 ANALYSIS_FPS = 15
+MAX_POSE_FRAMES = 9000  # 10 minutes at 15 frames a second
+MAX_POSES_BYTES = 25 * 1024 * 1024  # 9000 frames of landmarks is about 20 MB of JSON
 
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
@@ -36,6 +41,33 @@ _jobs_lock = threading.Lock()
 
 class JobError(Exception):
     """A problem with the upload itself, whose message is safe to show the uploader."""
+
+
+# The /analyze-poses upload: the same format extract_poses returns, so a phone that
+# ran the pose model itself can send its results instead of the video. Pydantic
+# checks every field and FastAPI answers 422 with what's wrong. FiniteFloat refuses
+# NaN and infinity, which Python's json module would otherwise let through.
+class LandmarkIn(BaseModel):
+    x: FiniteFloat
+    y: FiniteFloat
+    z: FiniteFloat
+    visibility: FiniteFloat
+    presence: FiniteFloat
+
+
+class PoseIn(BaseModel):
+    index: int = Field(ge=0)  # frame number in the video
+    t_ms: int = Field(ge=0)
+    # MediaPipe's 33 body points, or None for a frame where no climber was found.
+    landmarks: list[LandmarkIn] | None = Field(min_length=33, max_length=33)
+
+
+class PosesUpload(BaseModel):
+    fps: FiniteFloat = Field(gt=0, le=240)  # frames a second in poses, not in the video
+    width: int = Field(gt=0, le=10_000)  # the video's size in pixels
+    height: int = Field(gt=0, le=10_000)
+    poses: list[PoseIn] = Field(min_length=1, max_length=MAX_POSE_FRAMES)
+    holds: dict | None = None  # optional: the .holds.json from hold_labeler.py
 
 
 @app.get("/", include_in_schema=False)
@@ -83,6 +115,37 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
     return {"job_id": job_id, "status": "running"}
 
 
+@app.post("/analyze-poses")
+async def analyze_poses(request: Request):
+    """Summary and tips for landmarks that were found on the phone, so the video
+    never has to be uploaded. Send JSON in the format extract_poses returns,
+    {"fps", "width", "height", "poses"}, plus an optional "holds" with the
+    labels for this clip. With no pose detection to run, this answers at once
+    with the same result /analyze gives (without "filename"), not a job_id."""
+    # Read the body ourselves so an oversized upload is cut off at the limit,
+    # instead of being read into memory whole before anything checks its size.
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_POSES_BYTES:
+            limit_mb = MAX_POSES_BYTES // (1024 * 1024)
+            raise HTTPException(413, f"Pose data too large (max {limit_mb} MB).")
+    try:
+        upload = PosesUpload.model_validate_json(body)
+    except ValidationError as error:
+        # Leave out the offending input (it could be megabytes) and the Python
+        # exception objects behind some errors, which can't be turned into JSON.
+        errors = error.errors(include_url=False, include_context=False, include_input=False)
+        raise RequestValidationError(errors) from error
+    clip = upload.model_dump(exclude={"holds"})
+    try:
+        # The analysis is plain CPU work: run it in a worker thread so this async
+        # function doesn't hold up every other request while it runs.
+        return await run_in_threadpool(_summarize, clip, upload.holds)
+    except JobError as error:
+        raise HTTPException(422, str(error)) from error
+
+
 @app.get("/jobs/{job_id}")
 def job_status(job_id: str):
     """A job from /analyze: "running", then "done" with "result" or "failed" with "error"."""
@@ -122,9 +185,17 @@ def _analyze_file(path, filename, labels, include_poses):
         clip = extract_poses(path, target_fps=ANALYSIS_FPS)
     except VideoError as error:
         raise JobError(str(error)) from error
+    result = {"filename": filename, **_summarize(clip, labels)}
+    if include_poses:
+        result["poses"] = clip["poses"]
+    return result
+
+
+def _summarize(clip, labels):
+    """Summary and tips for a clip in extract_poses format, with optional hold
+    labels: the part /analyze and /analyze-poses share."""
     poses = clip["poses"]
     result = {
-        "filename": filename,
         "frames": len(poses),
         "frames_with_pose": sum(pose["landmarks"] is not None for pose in poses),
     }
@@ -136,8 +207,6 @@ def _analyze_file(path, filename, labels, include_poses):
             raise JobError(str(error)) from error
     result.update(summarize_clip(clip, route_holds))
     result["feedback"] = give_feedback(result)
-    if include_poses:
-        result["poses"] = poses
     return result
 
 
