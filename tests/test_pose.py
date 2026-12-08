@@ -161,6 +161,9 @@ def test_pose_stream_skips_frames_to_reach_target_fps(monkeypatch, tmp_path):
     monkeypatch.setattr(climbing.pose.cv2, "VideoCapture", lambda path: capture)
     monkeypatch.setattr(climbing.pose.mp.tasks.vision.PoseLandmarker, "create_from_options",
                         lambda options: FakeDetector())
+    # MediaPipe's real Image loads the Linux graphics library libEGL, which the
+    # GitHub runner doesn't have, so stand in for that too.
+    monkeypatch.setattr(climbing.pose.mp, "Image", lambda **kwargs: None)
 
     with pose_stream(video, target_fps=15) as (fps, frames):
         poses = [pose for image, pose in frames]
