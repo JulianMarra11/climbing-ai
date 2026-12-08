@@ -4,6 +4,8 @@ Climbing AI uses MediaPipe to track one climber in a recorded video and saves an
 
 ![A replay with the pose drawn on and a coaching tip about a big reach](docs/demo.gif)
 
+**Try it live: https://climbing-ai.onrender.com** (upload a video of a climb filmed from a still camera). It runs on Render's free plan: the first visit after a quiet spell takes about a minute to wake the server, and a 40-second clip takes about 4 minutes to analyze. Uploaded videos are deleted once analyzed, and results are forgotten when the server restarts.
+
 ## Setup
 
 ```bash
@@ -93,3 +95,7 @@ To report the environment used for a successful replay, run these from the proje
 ## Roadmap
 
 Planned work is tracked as [roadmap issues](https://github.com/JulianMarra11/climbing-ai/issues?q=label%3Aroadmap).
+
+## Deployment
+
+The server runs on [Render](https://render.com) from the `Dockerfile`, set up by the `render.yaml` Blueprint; every push to `main` redeploys it. The image downloads the pose model while building and checks its SHA-256.
