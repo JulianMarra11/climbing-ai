@@ -59,7 +59,7 @@ form.addEventListener("submit", async (event) => {
   form.querySelector("button").disabled = true;
   results.hidden = true;
   status.className = "";
-  status.textContent = "Analyzing… this usually takes well under a minute.";
+  status.textContent = "Analyzing… this takes about 2 minutes. Keep this page open.";
   try {
     const job = await request("/analyze", { method: "POST", body: data });
     // The server answers at once with a job ID; ask about the job until it's finished.
