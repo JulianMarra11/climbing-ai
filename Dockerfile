@@ -1,9 +1,10 @@
 # The API server as a container image, for hosting (see render.yaml).
 FROM python:3.14-slim
 
-# OpenCV needs these system libraries, which the slim image leaves out.
+# System libraries the slim image leaves out: OpenCV needs libgl1 and libglib2.0-0;
+# MediaPipe loads libEGL and libGLESv2 even when it runs on the CPU.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

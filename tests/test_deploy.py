@@ -30,3 +30,9 @@ def test_server_listens_on_the_port_render_gives():
 
 def test_render_checks_the_health_endpoint():
     assert "healthCheckPath: /healthz" in (ROOT / "render.yaml").read_text()
+
+
+def test_system_libraries_mediapipe_and_opencv_load_are_installed():
+    # Without libegl1 every job failed on Render with "libEGL.so.1: cannot open shared object file".
+    for package in ("libgl1", "libglib2.0-0", "libegl1", "libgles2"):
+        assert package in DOCKERFILE
