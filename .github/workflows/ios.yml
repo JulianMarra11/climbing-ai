@@ -9,7 +9,8 @@ on:
 
 jobs:
   test:
-    runs-on: macos-26
+    # GitHub's image with Xcode 27 (the plain macos-26 image doesn't have it).
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: ios/ClimbAI
@@ -18,10 +19,11 @@ jobs:
       - name: Use the newest Xcode 27
         # The project file is in Xcode 27's format, which older Xcodes can't open.
         run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
-          echo "Using $xcode"
-          sudo xcode-select -s "$xcode"
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
           xcodebuild -version
+          xcrun simctl list runtimes
       - name: Build and run the unit tests on an iPhone simulator
         # Simulator names change with every Xcode, so pick an iPhone from the
         # newest iOS runtime installed instead of hard-coding one.
