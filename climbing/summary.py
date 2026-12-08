@@ -119,7 +119,7 @@ def summarize(clip):
         com = np.full((len(points), 2), np.nan)
     else:
         torso = np.nanmedian(torsos)
-        com = np.array([centre_of_mass(frame) for frame in pixels])
+        com = centre_of_mass(pixels)
     speed = speeds(com, fps) / torso
     pauses = find_pauses(speed, fps, PAUSE_SPEED)
 
@@ -151,7 +151,7 @@ def summarize_route(clip, holds):
     # Hips path compared with the hold-to-hold path rather than a straight line,
     # which no zigzag route could match. Can be above 1: hips travel less than hands.
     pixels = points * [width, height]
-    hips_path = path_length([centre_of_mass(frame) for frame in pixels])
+    hips_path = path_length(centre_of_mass(pixels))
     route_path = hand_route_length(moves, holds, width, height)
     route_efficiency = route_path / hips_path if route_path > 0 and hips_path > 0 else np.nan
     return {

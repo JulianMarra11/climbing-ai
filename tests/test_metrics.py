@@ -224,6 +224,23 @@ def test_centre_of_mass_ignores_landmarks_it_does_not_use():
     assert not np.isnan(centre_of_mass(pose)).any()
 
 
+def test_centre_of_mass_of_a_clip_matches_one_frame_at_a_time():
+    rng = np.random.default_rng(0)
+    clip = standing_pose() + rng.normal(scale=0.02, size=(50, 33, 2))  # 50 wobbly frames
+    clip[10, 25] = nan  # a frame with a knee missing
+    clip[20] = nan      # a frame with no climber at all
+
+    result = centre_of_mass(clip)
+
+    assert result.shape == (50, 2)
+    np.testing.assert_array_equal(result, [centre_of_mass(frame) for frame in clip])
+    assert np.isnan(result[[10, 20]]).all()
+
+
+def test_centre_of_mass_of_an_empty_clip():
+    assert centre_of_mass(np.empty((0, 33, 2))).shape == (0, 2)
+
+
 # joint angles
 
 def test_joint_angle_of_a_straight_limb_is_180():

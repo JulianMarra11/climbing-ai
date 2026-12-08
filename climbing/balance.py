@@ -44,7 +44,7 @@ def balance_offsets(points, contacts, holds, width, height, climber_height):
             x = hold_centre(holds[hold], width, height)[0]
             for frame in range(start, end):
                 support[frame].append(x)
-    for frame, frame_points in enumerate(points):
-        com_x = centre_of_mass(frame_points)[0] * width
-        offsets[frame] = support_offset(com_x, support[frame]) / climber_height
+    com_x = centre_of_mass(points)[:, 0] * width  # every frame at once
+    for frame, supports in enumerate(support):
+        offsets[frame] = support_offset(com_x[frame], supports) / climber_height
     return offsets

@@ -75,14 +75,19 @@ def segment_point(start, end, fraction):
 
 def centre_of_mass(points):
     """points: array of shape (33, 2), one (x, y) per landmark, NaN if missing.
-    Returns the body's centre of mass as an array [x, y]."""
+    Returns the body's centre of mass as an array [x, y].
+
+    Also takes a whole clip, shape (frames, 33, 2), and returns (frames, 2):
+    one centre of mass per frame, worked out for all frames at once, which is
+    much faster than calling this once per frame from Python."""
     points = np.asarray(points, dtype=float)
-    weighted_sum = np.zeros(2)
+    # "..." stands for any leading dimensions: none for one frame, (frames,) for a clip.
+    weighted_sum = np.zeros(points.shape[:-2] + (2,))
     total_mass = 0.0
     for start, end, mass, fraction in SEGMENTS:
         # A tuple of landmarks means their midpoint; a single landmark is just itself.
-        start_point = points[list(start)].mean(axis=0)
-        end_point = points[list(end)].mean(axis=0)
+        start_point = points[..., list(start), :].mean(axis=-2)
+        end_point = points[..., list(end), :].mean(axis=-2)
         weighted_sum += mass * segment_point(start_point, end_point, fraction)
         total_mass += mass
     # Dividing by the total (1.0 up to rounding) keeps the result exact regardless.
