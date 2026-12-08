@@ -56,6 +56,12 @@ nonisolated struct RecordingFlow {
         step = .reviewing(video: video, duration: max(0, time.timeIntervalSince(startedAt)))
     }
 
+    /// The camera couldn't save the take (e.g. the phone is full): back to the camera.
+    mutating func recordingFailed() {
+        guard case .recording = step else { return }
+        step = .ready
+    }
+
     /// Throws the take away and goes back to the camera.
     /// Returns the discarded video so the caller can delete the file.
     mutating func redo() -> URL? {

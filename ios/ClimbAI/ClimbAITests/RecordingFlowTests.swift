@@ -38,6 +38,15 @@ struct RecordingFlowTests {
         #expect(flow.step == .recording(startedAt: start))
     }
 
+    @Test func failedRecordingGoesBackToTheCamera() {
+        var flow = RecordingFlow()
+        flow.recordingFailed()  // not recording: nothing happens
+        #expect(flow.step == .ready)
+        flow.start(at: start)
+        flow.recordingFailed()
+        #expect(flow.step == .ready)
+    }
+
     @Test func countdownThenRecording() {
         var flow = RecordingFlow()
         flow.start(at: start, countdown: 10)
