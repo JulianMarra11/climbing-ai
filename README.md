@@ -56,7 +56,7 @@ clip["poses"][0]  # {"index": 0, "t_ms": 0, "landmarks": [{"x": 0.51, "y": 0.42,
 
 A local FastAPI backend. Open http://127.0.0.1:8000 while the server runs for an upload page, or http://127.0.0.1:8000/docs to try the API.
 
-Videos are analyzed in the background, so a long clip never times out the upload. `POST /analyze` takes the video and answers at once with a `job_id`; then ask `GET /jobs/{job_id}` until its `status` is `done` (the summary and tips are in `result`) or `failed` (the reason is in `error`). Add `?include_poses=true` to the upload for every frame's landmarks. Jobs are kept in memory, so a server restart forgets them.
+Videos are analyzed in the background, so a long clip never times out the upload. `POST /analyze` takes the video and answers at once with a `job_id`; then ask `GET /jobs/{job_id}` until its `status` is `done` (the summary and tips are in `result`) or `failed` (the reason is in `error`). To be quick it analyzes 15 frames a second rather than every frame, which on a real clip gave the same tips about twice as fast. Add `?include_poses=true` to the upload for the landmarks of each analyzed frame (`index` is its frame number in the video). Jobs are kept in memory, so a server restart forgets them.
 
 To also get the moves and balance on a route, label the holds on the clip's first frame and upload the labels as `holds` alongside the video (the camera must stay still, e.g. on a tripod). Also draw one box of type `ground` over the mat: everything is then measured only from when your feet leave the ground to your top-out, so walking in, standing at the start and dropping off don't count.
 

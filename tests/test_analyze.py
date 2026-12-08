@@ -30,8 +30,9 @@ def run_job(files, params=None):
 def test_analyze_returns_poses(monkeypatch):
     seen = {}
 
-    def fake_extract_poses(path):
+    def fake_extract_poses(path, target_fps=None):
         # Record what the endpoint handed us while the temp file still exists.
+        seen["target_fps"] = target_fps
         seen["suffix"] = path.suffix
         seen["bytes"] = path.read_bytes()
         seen["path"] = path
@@ -52,10 +53,11 @@ def test_analyze_returns_poses(monkeypatch):
     assert seen["bytes"] == b"fake video"  # the upload reached the extractor intact
     assert seen["suffix"] == ".mp4"        # extension kept so OpenCV knows the format
     assert not Path(seen["path"]).exists()  # temp file cleaned up
+    assert seen["target_fps"] == backend.main.ANALYSIS_FPS  # skips frames for speed
 
 
 def test_analyze_leaves_out_poses_by_default(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
 
     job = run_job({"video": VIDEO})
 
@@ -71,7 +73,7 @@ def test_analyze_returns_metrics_for_the_clip(monkeypatch):
         seen["holds"] = holds
         return {"metrics": {"path_efficiency": 0.5}}
 
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
     monkeypatch.setattr(backend.main, "summarize_clip", fake_summarize_clip)
 
     job = run_job({"video": VIDEO})
@@ -84,7 +86,7 @@ def test_analyze_returns_metrics_for_the_clip(monkeypatch):
 def test_analyze_bug_fails_the_job_and_deletes_temp_file(monkeypatch):
     seen = {}
 
-    def broken_extract_poses(path):
+    def broken_extract_poses(path, **options):
         seen["path"] = path
         raise RuntimeError("a bug, with details the uploader shouldn't see")
 
@@ -103,7 +105,7 @@ def test_analyze_requires_a_video():
     assert response.status_code == 422
 
 
-def fail_if_called(path):
+def fail_if_called(path, **options):
     raise AssertionError("the extractor should not run for a rejected upload")
 
 
@@ -117,7 +119,7 @@ def test_analyze_rejects_non_video_files(monkeypatch):
 
 
 def test_analyze_accepts_uppercase_extension(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
 
     response = client.post("/analyze", files={"video": ("IMG_0042.MOV", b"fake video", "video/quicktime")})
 
@@ -135,7 +137,7 @@ def test_analyze_rejects_videos_over_the_size_limit(monkeypatch):
 
 
 def test_analyze_reports_unreadable_videos(monkeypatch):
-    def unreadable(path):
+    def unreadable(path, **options):
         raise VideoError("Could not read this clip. Try exporting it as an MP4.")
 
     monkeypatch.setattr(backend.main, "extract_poses", unreadable)
@@ -151,7 +153,7 @@ LABELS = json.dumps({"photo": "climb-first-frame.png", "image_size": [1080, 1920
 
 
 def test_analyze_without_holds_has_no_route(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
 
     job = run_job({"video": VIDEO})
 
@@ -165,7 +167,7 @@ def test_analyze_with_holds_returns_route(monkeypatch):
         seen["holds"] = holds
         return {"metrics": {}, "route": {"moves": []}}
 
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
     monkeypatch.setattr(backend.main, "summarize_clip", fake_summarize_clip)
 
     job = run_job({"video": VIDEO, "holds": ("climb.holds.json", LABELS, "application/json")})
@@ -188,7 +190,7 @@ def test_analyze_rejects_holds_that_arent_json(monkeypatch):
 
 def test_analyze_rejects_holds_for_another_frame_size(monkeypatch):
     portrait = dict(FAKE_CLIP, width=1920, height=1080)
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: portrait)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: portrait)
 
     job = run_job({"video": VIDEO, "holds": ("climb.holds.json", LABELS, "application/json")})
 
@@ -214,7 +216,7 @@ def test_analyze_returns_feedback_on_the_summary(monkeypatch):
         seen["summary"] = dict(summary)  # a copy, before feedback is added to it
         return [{"rule": "pause", "message": "Keep moving.", "time_s": 1.0, "evidence": {}}]
 
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
     monkeypatch.setattr(backend.main, "summarize_clip",
                         lambda clip, holds: {"metrics": {"path_efficiency": 0.5}})
     monkeypatch.setattr(backend.main, "give_feedback", fake_give_feedback)
@@ -229,7 +231,7 @@ def test_analyze_returns_feedback_on_the_summary(monkeypatch):
 # Jobs
 
 def test_analyze_answers_before_the_work_is_done(monkeypatch):
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
 
     response = client.post("/analyze", files={"video": VIDEO})
 
@@ -253,7 +255,7 @@ def test_rejected_upload_starts_no_job(monkeypatch):
 def test_oldest_jobs_are_forgotten(monkeypatch):
     monkeypatch.setattr(backend.main, "JOBS", {})
     monkeypatch.setattr(backend.main, "MAX_JOBS", 2)
-    monkeypatch.setattr(backend.main, "extract_poses", lambda path: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
 
     ids = [client.post("/analyze", files={"video": VIDEO}).json()["job_id"] for _ in range(3)]
 

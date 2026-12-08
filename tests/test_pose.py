@@ -6,7 +6,7 @@ import pytest
 
 from climbing.overlay import draw_pose
 import climbing.pose
-from climbing.pose import Landmark, PoseFrame, extract_poses, pose_stream
+from climbing.pose import Landmark, PoseFrame, extract_poses, frame_step, pose_stream
 
 LEFT_HIP, RIGHT_HIP = 23, 24
 
@@ -81,7 +81,7 @@ def test_draw_pose_clears_trail_when_hips_hidden():
 
 def test_extract_poses_reports_fps_and_frame_size(monkeypatch):
     @contextmanager
-    def fake_stream(source):
+    def fake_stream(source, target_fps=None):
         image = np.zeros((1920, 1080, 3), np.uint8)  # numpy shape is (height, width, colours)
         frames = [(image, PoseFrame(0, 0, None)), (image, PoseFrame(1, 33, None))]
         yield 30.0, iter(frames)
@@ -101,3 +101,71 @@ def test_pose_stream_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="No such file"):
         with pose_stream(tmp_path / "climb.mov"):
             pass
+
+
+@pytest.mark.parametrize("fps, target, step", [
+    (30, 15, 2),    # every 2nd frame
+    (60, 15, 4),    # phones often film at 60
+    (30, 10, 3),
+    (25, 15, 2),    # 1.67 rounds to 2: 12.5 frames a second, the closest we can get
+    (15, 15, 1),    # already at the target
+    (10, 15, 1),    # slower than the target: never skip
+    (30, None, 1),  # no target: every frame
+])
+def test_frame_step(fps, target, step):
+    assert frame_step(fps, target) == step
+
+
+class FakeCapture:
+    """Stands in for cv2.VideoCapture: n blank 30 fps frames, counting decodes."""
+
+    def __init__(self, n):
+        self.left, self.decoded = n, 0
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        return 30.0 if prop == climbing.pose.cv2.CAP_PROP_FPS else float("nan")
+
+    def grab(self):
+        self.left -= 1
+        return self.left >= 0
+
+    def retrieve(self):
+        self.decoded += 1
+        return True, np.zeros((4, 4, 3), np.uint8)
+
+    def release(self):
+        pass
+
+
+class FakeDetector:
+    """Stands in for MediaPipe's PoseLandmarker: never finds anyone."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def detect_for_video(self, image, timestamp):
+        return type("Result", (), {"pose_landmarks": []})()
+
+
+def test_pose_stream_skips_frames_to_reach_target_fps(monkeypatch, tmp_path):
+    video = tmp_path / "climb.mp4"
+    video.write_bytes(b"not read: the capture is fake")
+    capture = FakeCapture(7)
+    monkeypatch.setattr(climbing.pose, "MODEL", video)  # any existing file will do
+    monkeypatch.setattr(climbing.pose.cv2, "VideoCapture", lambda path: capture)
+    monkeypatch.setattr(climbing.pose.mp.tasks.vision.PoseLandmarker, "create_from_options",
+                        lambda options: FakeDetector())
+
+    with pose_stream(video, target_fps=15) as (fps, frames):
+        poses = [pose for image, pose in frames]
+
+    assert fps == 15.0  # the rate of the frames we got, so frames / fps is still seconds
+    assert [pose.index for pose in poses] == [0, 2, 4, 6]  # numbers in the original video
+    assert [pose.t_ms for pose in poses] == [0, 67, 133, 200]
+    assert capture.decoded == 4  # skipped frames were never decoded

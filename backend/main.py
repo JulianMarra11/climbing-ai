@@ -22,6 +22,10 @@ CHUNK_BYTES = 1024 * 1024  # copy the upload 1 MB at a time
 MAX_LABELS_BYTES = 1024 * 1024  # a labels file with hundreds of holds is still only a few KB
 UPLOAD_PAGE = Path(__file__).parent / "static" / "index.html"
 MAX_JOBS = 100  # finished results kept in memory; the oldest are forgotten first
+# Pose detection is most of the work, so analyze 15 frames a second instead of
+# every frame (30 or 60 on phones): about twice as fast, and on a real clip it
+# gave the same four tips, with reaches within 1%. 10 fps missed a big reach.
+ANALYSIS_FPS = 15
 
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
@@ -54,7 +58,7 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
 
     Optionally upload the .holds.json that hold_labeler.py saved for a frame of
     this video (see climbing.frames) to also get the moves and balance on the route.
-    Set include_poses to also get every frame's landmarks (a few MB for a
+    Set include_poses to also get the landmarks of every analyzed frame (a few MB for a
     one-minute clip, which the /docs page struggles to display)."""
     suffix = Path(video.filename or "").suffix.lower()
     if suffix not in VIDEO_TYPES:
@@ -115,7 +119,7 @@ def _run_job(job_id, path, filename, labels, include_poses):
 def _analyze_file(path, filename, labels, include_poses):
     """Pose detection, summary and tips for one saved upload: the /analyze result."""
     try:
-        clip = extract_poses(path)
+        clip = extract_poses(path, target_fps=ANALYSIS_FPS)
     except VideoError as error:
         raise JobError(str(error)) from error
     poses = clip["poses"]

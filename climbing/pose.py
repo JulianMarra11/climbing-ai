@@ -16,6 +16,14 @@ class VideoError(ValueError):
     """The video itself can't be used (unreadable, empty). The uploader's problem, not the server's."""
 
 
+def frame_step(fps, target_fps=None):
+    """Analyze every step-th frame to get about target_fps frames a second
+    (never fewer than every frame). None means every frame."""
+    if target_fps is None or target_fps >= fps:
+        return 1
+    return max(1, round(fps / target_fps))
+
+
 class Landmark(NamedTuple):
     """One body point. x and y are fractions (0 to 1) of the frame's width and height."""
     x: float
@@ -42,14 +50,21 @@ class PoseFrame:
 
 
 @contextmanager
-def pose_stream(source):
+def pose_stream(source, target_fps=None):
     """Open a video for pose detection, one frame at a time.
 
         with pose_stream(path) as (fps, frames):
             for image, pose in frames:
                 ...
 
-    image is the BGR frame from OpenCV and pose is a PoseFrame.
+    image is the full-size BGR frame from OpenCV and pose is a PoseFrame.
+
+    Pose detection is the slow part, so for speed it can skip frames: with
+    target_fps (see frame_step) you get about that many frames a second, and the
+    fps yielded is their rate (15 for a 30 fps clip with target_fps=15), so
+    "frames / fps" still gives seconds. Frames aren't shrunk: on a real clip
+    that barely saved time and lost a third of the moves, because the climber
+    is only a small part of the frame.
     """
     if not Path(source).is_file():
         # Without this, OpenCV just "can't read" it and we'd blame the video format.
@@ -65,17 +80,25 @@ def pose_stream(source):
         fps = cap.get(cv2.CAP_PROP_FPS)
         if not cap.isOpened() or not math.isfinite(fps) or fps <= 0:
             raise VideoError("Could not read this clip. Try exporting it as an MP4.")
+        step = frame_step(fps, target_fps)
         with vision.PoseLandmarker.create_from_options(options) as detector:
-            yield fps, _frames(cap, detector, fps)
+            yield fps / step, _frames(cap, detector, fps, step)
     finally:
         cap.release()
 
 
-def _frames(cap, detector, fps):
-    index = 0
+def _frames(cap, detector, fps, step=1):
+    index = 0  # frame number in the video, counting skipped frames too
     last_time = -1
     while True:
-        ok, image = cap.read()
+        # grab() only moves to the next frame; retrieve() then decodes it into
+        # pixels, which is only worth doing for the frames we analyze.
+        if not cap.grab():
+            break
+        if index % step:
+            index += 1
+            continue
+        ok, image = cap.retrieve()
         if not ok:
             break
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -98,14 +121,16 @@ def _frames(cap, detector, fps):
         raise VideoError("The clip contained no readable frames.")
 
 
-def extract_poses(source):
+def extract_poses(source, target_fps=None):
     """Return {"fps", "width", "height", "poses"} for a clip.
 
-    poses has one dict per frame: {"index", "t_ms", "landmarks"} (landmarks None if
-    no climber). width and height are in pixels, read from the frames themselves
-    because phone videos can be stored sideways and rotated on playback."""
+    poses has one dict per analyzed frame: {"index", "t_ms", "landmarks"} (landmarks
+    None if no climber). By default that's every frame; target_fps skips frames
+    for speed (see pose_stream), and fps is then the rate of the analyzed frames.
+    width and height are the video's full size in pixels, read from the frames
+    themselves because phone videos can be stored sideways and rotated on playback."""
     width = height = None
-    with pose_stream(source) as (fps, frames):
+    with pose_stream(source, target_fps) as (fps, frames):
         poses = []
         for image, pose in frames:
             height, width = image.shape[:2]
