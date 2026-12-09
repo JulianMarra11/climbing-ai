@@ -75,6 +75,16 @@ If the pose was already found on the device (the planned iOS app runs MediaPipe 
 .venv/bin/uvicorn backend.main:app --reload
 ```
 
+## iPhone app
+
+The SwiftUI app in `ios/ClimbAI` films a climb and finds the pose on the phone with MediaPipe (Google's [MediaPipe package](https://github.com/google-ai-edge/mediapipe), pinned to 1.3.0, which Xcode fetches by itself). The pose model isn't in git, so put it inside the app once before building:
+
+```bash
+ios/get_pose_model.sh
+```
+
+It copies `pose_landmarker_lite.task` from the project root if you have it, otherwise downloads it, and checks its SHA-256. Then open `ios/ClimbAI/ClimbAI.xcodeproj` in Xcode 27. The camera only works on a real iPhone, not in the Simulator.
+
 ## Tests
 
 Tests cover the backend, the pose data format and the overlay drawing, using fake landmarks so no video is needed. They also run on GitHub Actions for every push.

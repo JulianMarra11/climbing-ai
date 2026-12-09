@@ -10,6 +10,15 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "https://github.com/google-ai-edge/mediapipe",
+      "version": {
+        "version": "1.3.0",
+      },
+    },
+  ],
   "files": [
     { "kind": "folder", "path": "ClimbAI", "target-membership": [ "ClimbAI" ] },
     { "kind": "folder", "path": "ClimbAITests", "target-membership": [ "ClimbAITests" ] },
@@ -34,6 +43,13 @@
         "compile-sources",
         "frameworks",
         "resources",
+      ],
+      "package-product-members": [
+        {
+          "package": "mediapipe",
+          "product-name": "MediaPipeTasksVision",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",

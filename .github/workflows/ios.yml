@@ -24,6 +24,9 @@ jobs:
           if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
           xcodebuild -version
           xcrun simctl list runtimes
+      - name: Add the pose model to the app
+        # Model weights aren't in git; the tests run the real model on a made-up video.
+        run: ../get_pose_model.sh
       - name: Build and run the unit tests on an iPhone simulator
         # Simulator names change with every Xcode, so pick an iPhone from the
         # newest iOS runtime installed instead of hard-coding one.
