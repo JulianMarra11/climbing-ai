@@ -15,7 +15,8 @@ def test_give_feedback_returns_tips_as_dicts():
     tip = Tip("pause", "Keep moving.", 1.5, {"seconds": 3})
 
     assert give_feedback({}, rules=[says(tip)]) == [
-        {"rule": "pause", "message": "Keep moving.", "time_s": 1.5, "evidence": {"seconds": 3}}]
+        {"rule": "pause", "message": "Keep moving.", "time_s": 1.5, "evidence": {"seconds": 3},
+         "title": "", "hint": ""}]
 
 
 def test_give_feedback_orders_tips_by_time_whole_climb_last():
@@ -50,7 +51,8 @@ def test_rule_decorator_registers_and_keeps_function(monkeypatch):
 
     assert climbing.feedback.RULES == [always]
     assert always({}) == [Tip("always", "hi", None)]  # still callable as normal
-    assert give_feedback({}) == [{"rule": "always", "message": "hi", "time_s": None, "evidence": {}}]
+    assert give_feedback({}) == [{"rule": "always", "message": "hi", "time_s": None, "evidence": {},
+                                  "title": "", "hint": ""}]
 
 
 # long_pause
@@ -255,3 +257,30 @@ def test_big_reach_ignores_first_contact():
 
 def test_big_reach_without_holds():
     assert big_reach({"metrics": {}}) == []
+
+
+# Every rule
+
+def test_every_rule_has_a_short_title_and_hint_for_the_phone():
+    # A climb that sets off all of the rules at once.
+    summary = {
+        "metrics": {"pauses": [{"start_s": 1.0, "end_s": 104.25}],
+                    "straight_arm_share": {"left": 0.1, "right": 0.1},
+                    "path_efficiency": 0.25},
+        "route": {"path_efficiency": 0.01,
+                  "off_balance": [{"start_s": 2.0, "end_s": 3.5, "side": "right", "max_offset": 0.2}],
+                  "moves": [{"limb": "right_hand", "hold": 1, "from_hold": 0, "start_s": 4.0,
+                             "end_s": 5.0, "reach": 0.99}]},
+    }
+    tips = give_feedback(summary)
+
+    assert {tip["rule"] for tip in tips} == {rule.__name__ for rule in climbing.feedback.RULES}
+    for tip in tips:
+        assert 0 < len(tip["title"]) <= 20, tip["title"]
+        assert 0 < len(tip["hint"]) <= 40, tip["hint"]
+
+
+def test_short_text_names_the_numbers_and_side():
+    assert long_pause(pauses((1.0, 5.2)))[0].title == "Paused 4.2 s"
+    assert big_reach(moves(("right_hand", 4.0, 0.75)))[0].title == "Big reach (75%)"
+    assert barn_door(off_balance((1.0, 2.0, "right", 0.1)))[0].hint == "Flag your left leg to stay square"

@@ -24,6 +24,10 @@ class Tip:
     message: str          # the advice, written for the climber
     time_s: float | None  # when in the clip it happened; None for whole-climb tips
     evidence: dict = field(default_factory=dict)  # the numbers behind the tip
+    # The short version for the phone's tip card, read in a second while the climb
+    # replays: a title of at most 20 characters and a hint of at most 40.
+    title: str = ""
+    hint: str = ""
 
     def to_dict(self):
         return asdict(self)
@@ -57,7 +61,9 @@ def long_pause(summary):
                 "from a good hold and shake out; if you were working out the next move, "
                 "try reading the sequence from the ground before you start.",
                 pause["start_s"],
-                {"pause_s": seconds, "threshold_s": LONG_PAUSE_S}))
+                {"pause_s": seconds, "threshold_s": LONG_PAUSE_S},
+                title=f"Paused {seconds:g} s",
+                hint="Shake out on straight arms"))
     return tips
 
 
@@ -81,7 +87,9 @@ def bent_arms(summary):
         "arms and push with your legs: bent arms tire your biceps much faster.",
         None,
         {"straight_arm_share": {side: shares[side] for side in low},
-         "threshold": MIN_STRAIGHT_ARM_SHARE})]
+         "threshold": MIN_STRAIGHT_ARM_SHARE},
+        title="Bent arms",
+        hint="Hang straight, push with your legs")]
 
 
 MIN_PATH_EFFICIENCY = 0.5  # straight-line distance / distance travelled by the centre of mass
@@ -110,7 +118,9 @@ def wasted_movement(summary):
         "readjusting on the wall.",
         None,
         {"path_efficiency": efficiency, "compared_to": compared_to,
-         "threshold": MIN_PATH_EFFICIENCY})]
+         "threshold": MIN_PATH_EFFICIENCY},
+        title="Extra movement",
+        hint="Plan the move, then move once")]
 
 
 @rule
@@ -127,7 +137,9 @@ def barn_door(summary):
             f"swing open like a door. Get your hips back over your holds: flag your free "
             f"leg out to the {other}, or drop the knee of the leg you're standing on.",
             stretch["start_s"],
-            {"side": side, "duration_s": seconds, "max_offset": stretch["max_offset"]}))
+            {"side": side, "duration_s": seconds, "max_offset": stretch["max_offset"]},
+            title="Barn door",
+            hint=f"Flag your {other} leg to stay square"))
     return tips
 
 
@@ -157,5 +169,7 @@ def big_reach(summary):
             "Step your feet up first so the hold comes to you, instead of stretching for it.",
             move["start_s"],
             {"limb": move["limb"], "from_hold": move["from_hold"], "hold": move["hold"],
-             "reach": reach, "threshold": BIG_REACH}))
+             "reach": reach, "threshold": BIG_REACH},
+            title=f"Big reach ({percent}%)",
+            hint="Step your feet up first"))
     return tips
