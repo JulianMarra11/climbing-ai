@@ -120,3 +120,21 @@ def test_rejects_invalid_json():
                            headers={"Content-Type": "application/json"})
 
     assert response.status_code == 422
+
+
+def test_refuses_labels_with_too_many_holds(monkeypatch):
+    # Every hold is compared with every frame, so a huge list would tie up the server.
+    hold = {"type": "jug", "box_xyxy": [1, 1, 2, 2]}
+    labels = {"image_size": [1080, 1920], "holds": [hold] * (backend.main.MAX_HOLDS + 1)}
+
+    response = client.post("/analyze-poses", json=upload(holds=labels))
+
+    assert response.status_code == 422
+    assert "Too many holds" in response.json()["detail"]
+
+
+def test_accepts_labels_at_the_hold_limit():
+    hold = {"type": "jug", "box_xyxy": [1, 1, 2, 2]}
+    labels = {"image_size": [1080, 1920], "holds": [hold] * backend.main.MAX_HOLDS}
+
+    assert client.post("/analyze-poses", json=upload(holds=labels)).status_code == 200

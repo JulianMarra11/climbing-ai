@@ -30,9 +30,10 @@ def run_job(files, params=None):
 def test_analyze_returns_poses(monkeypatch):
     seen = {}
 
-    def fake_extract_poses(path, target_fps=None):
+    def fake_extract_poses(path, target_fps=None, max_frames=None):
         # Record what the endpoint handed us while the temp file still exists.
         seen["target_fps"] = target_fps
+        seen["max_frames"] = max_frames
         seen["suffix"] = path.suffix
         seen["bytes"] = path.read_bytes()
         seen["path"] = path
@@ -54,6 +55,7 @@ def test_analyze_returns_poses(monkeypatch):
     assert seen["suffix"] == ".mp4"        # extension kept so OpenCV knows the format
     assert not Path(seen["path"]).exists()  # temp file cleaned up
     assert seen["target_fps"] == backend.main.ANALYSIS_FPS  # skips frames for speed
+    assert seen["max_frames"] == backend.main.MAX_POSE_FRAMES  # stops very long videos
 
 
 def test_analyze_leaves_out_poses_by_default(monkeypatch):
@@ -261,3 +263,48 @@ def test_oldest_jobs_are_forgotten(monkeypatch):
 
     assert client.get(f"/jobs/{ids[0]}").status_code == 404
     assert client.get(f"/jobs/{ids[2]}").json()["status"] == "done"
+
+
+def test_analyze_turns_uploads_away_while_the_server_is_full(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+    busy = {"a": {"status": "running"}, "b": {"status": "running"}, "c": {"status": "done", "result": {}}}
+    monkeypatch.setattr(backend.main, "JOBS", busy)
+
+    response = client.post("/analyze", files={"video": VIDEO})
+
+    assert response.status_code == 503  # Service Unavailable: try again later
+    assert response.headers["retry-after"] == "120"
+    assert "busy" in response.json()["detail"]
+    assert len(busy) == 3  # no job was added
+
+
+def test_a_finished_job_frees_its_place(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
+    monkeypatch.setattr(backend.main, "JOBS", {"a": {"status": "running"}})
+
+    assert run_job({"video": VIDEO})["status"] == "done"
+    assert run_job({"video": VIDEO})["status"] == "done"  # the first job's place is free again
+
+
+def test_a_rejected_upload_gives_its_place_back(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", fail_if_called)
+    monkeypatch.setattr(backend.main, "MAX_UPLOAD_BYTES", 5)
+    monkeypatch.setattr(backend.main, "CHUNK_BYTES", 2)
+    jobs = {}
+    monkeypatch.setattr(backend.main, "JOBS", jobs)
+
+    response = client.post("/analyze", files={"video": ("climb.mp4", b"more than five bytes", "video/mp4")})
+
+    assert response.status_code == 413
+    assert jobs == {}  # not left behind as "running", which would block later uploads
+
+
+def test_analyze_refuses_labels_with_too_many_holds(monkeypatch):
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
+    hold = {"type": "jug", "box_xyxy": [1, 1, 2, 2]}
+    labels = {"image_size": [1080, 1920], "holds": [hold] * (backend.main.MAX_HOLDS + 1)}
+
+    job = run_job({"video": VIDEO, "holds": ("route.holds.json", json.dumps(labels), "application/json")})
+
+    assert job["status"] == "failed"
+    assert "Too many holds" in job["error"]

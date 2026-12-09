@@ -6,7 +6,7 @@ import pytest
 
 from climbing.overlay import draw_pose
 import climbing.pose
-from climbing.pose import Landmark, PoseFrame, extract_poses, frame_step, pose_stream
+from climbing.pose import Landmark, PoseFrame, VideoError, extract_poses, frame_step, pose_stream
 
 LEFT_HIP, RIGHT_HIP = 23, 24
 
@@ -95,6 +95,39 @@ def test_extract_poses_reports_fps_and_frame_size(monkeypatch):
         {"index": 0, "t_ms": 0, "landmarks": None},
         {"index": 1, "t_ms": 33, "landmarks": None},
     ]}
+
+
+def test_extract_poses_stops_clips_that_are_too_long(monkeypatch):
+    analyzed = []
+
+    @contextmanager
+    def endless_stream(source, target_fps=None):
+        image = np.zeros((4, 4, 3), np.uint8)
+
+        def frames():
+            index = 0
+            while True:  # a video that never ends
+                analyzed.append(index)
+                yield image, PoseFrame(index, index * 33, None)
+                index += 1
+        yield 30.0, frames()
+
+    monkeypatch.setattr(climbing.pose, "pose_stream", endless_stream)
+
+    with pytest.raises(VideoError, match="too long"):
+        extract_poses("climb.mp4", max_frames=5)
+    assert len(analyzed) == 6  # stopped at the first frame over the limit
+
+
+def test_extract_poses_keeps_clips_at_the_limit(monkeypatch):
+    @contextmanager
+    def five_frames(source, target_fps=None):
+        image = np.zeros((4, 4, 3), np.uint8)
+        yield 30.0, iter([(image, PoseFrame(i, i * 33, None)) for i in range(5)])
+
+    monkeypatch.setattr(climbing.pose, "pose_stream", five_frames)
+
+    assert len(extract_poses("climb.mp4", max_frames=5)["poses"]) == 5
 
 
 def test_pose_stream_missing_file(tmp_path):

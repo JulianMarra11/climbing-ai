@@ -121,18 +121,23 @@ def _frames(cap, detector, fps, step=1):
         raise VideoError("The clip contained no readable frames.")
 
 
-def extract_poses(source, target_fps=None):
+def extract_poses(source, target_fps=None, max_frames=None):
     """Return {"fps", "width", "height", "poses"} for a clip.
 
     poses has one dict per analyzed frame: {"index", "t_ms", "landmarks"} (landmarks
     None if no climber). By default that's every frame; target_fps skips frames
     for speed (see pose_stream), and fps is then the rate of the analyzed frames.
     width and height are the video's full size in pixels, read from the frames
-    themselves because phone videos can be stored sideways and rotated on playback."""
+    themselves because phone videos can be stored sideways and rotated on playback.
+
+    max_frames stops with VideoError once a clip has more analyzed frames than that,
+    so a very long video can't keep the server busy for hours."""
     width = height = None
     with pose_stream(source, target_fps) as (fps, frames):
         poses = []
         for image, pose in frames:
+            if max_frames is not None and len(poses) >= max_frames:
+                raise VideoError("This clip is too long. Trim it to just the climb and try again.")
             height, width = image.shape[:2]
             poses.append(pose.to_dict())
     return {"fps": fps, "width": width, "height": height, "poses": poses}

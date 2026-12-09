@@ -31,6 +31,10 @@ MAX_JOBS = 100  # finished results kept in memory; the oldest are forgotten firs
 ANALYSIS_FPS = 15
 MAX_POSE_FRAMES = 9000  # 10 minutes at 15 frames a second
 MAX_POSES_BYTES = 25 * 1024 * 1024  # 9000 frames of landmarks is about 20 MB of JSON
+# Anyone can call this server, so cap how much work they can cause. The free plan has
+# one small CPU and 512 MB of memory: a few videos analyzed at once would use it all up.
+MAX_RUNNING_JOBS = 2
+MAX_HOLDS = 500  # a whole bouldering wall has a few hundred; every hold is checked every frame
 
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
@@ -98,6 +102,15 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
     # Read the labels before the slow pose detection, so a broken file fails fast.
     labels = _read_labels(holds) if holds is not None else None
 
+    # Claim a place for the job before saving the video, so uploads that arrive
+    # while the server is full are turned away before they fill up the disk too.
+    job_id = uuid.uuid4().hex
+    with _jobs_lock:
+        if sum(job["status"] == "running" for job in JOBS.values()) >= MAX_RUNNING_JOBS:
+            raise HTTPException(503, "The server is busy analyzing other climbs. Try again in a few minutes.",
+                                headers={"Retry-After": "120"})
+        JOBS[job_id] = {"status": "running"}
+
     # OpenCV can only read videos from disk, so save the upload to a temporary
     # file first. Keep the extension so OpenCV knows the format. This has to happen
     # now: the uploaded file is closed as soon as the response is sent.
@@ -107,9 +120,9 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
         _save_upload(video, path)
     except BaseException:
         path.unlink(missing_ok=True)
+        with _jobs_lock:
+            JOBS.pop(job_id, None)  # give its place back
         raise
-    job_id = uuid.uuid4().hex
-    _set_job(job_id, {"status": "running"})
     # Runs after the response is sent, so the uploader isn't kept waiting.
     background_tasks.add_task(_run_job, job_id, path, video.filename, labels, include_poses)
     return {"job_id": job_id, "status": "running"}
@@ -182,7 +195,8 @@ def _run_job(job_id, path, filename, labels, include_poses):
 def _analyze_file(path, filename, labels, include_poses):
     """Pose detection, summary and tips for one saved upload: the /analyze result."""
     try:
-        clip = extract_poses(path, target_fps=ANALYSIS_FPS)
+        # The same 10-minute limit as /analyze-poses.
+        clip = extract_poses(path, target_fps=ANALYSIS_FPS, max_frames=MAX_POSE_FRAMES)
     except VideoError as error:
         raise JobError(str(error)) from error
     result = {"filename": filename, **_summarize(clip, labels)}
@@ -201,6 +215,10 @@ def _summarize(clip, labels):
     }
     route_holds = None
     if labels is not None:
+        listed = labels.get("holds") if isinstance(labels, dict) else None
+        if isinstance(listed, list) and len(listed) > MAX_HOLDS:
+            raise JobError(f"Too many holds in the labels file (max {MAX_HOLDS}). "
+                           "Label just the holds of this route.")
         try:
             route_holds = parse_holds(labels, (clip["width"], clip["height"]))
         except ValueError as error:  # labels from another video, or not a labels file
