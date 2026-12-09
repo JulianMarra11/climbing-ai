@@ -1,5 +1,7 @@
 import climbing.feedback
-from climbing.feedback import Tip, barn_door, bent_arms, big_reach, give_feedback, long_pause, rule, wasted_movement
+from climbing.feedback import (
+    Tip, balanced, barn_door, bent_arms, big_reach, efficient_line, feet_first, give_feedback,
+    long_pause, rule, smooth_climbing, straight_arms, wasted_movement)
 
 
 def says(*tips):
@@ -16,7 +18,7 @@ def test_give_feedback_returns_tips_as_dicts():
 
     assert give_feedback({}, rules=[says(tip)]) == [
         {"rule": "pause", "message": "Keep moving.", "time_s": 1.5, "evidence": {"seconds": 3},
-         "title": "", "hint": ""}]
+         "title": "", "hint": "", "kind": "fix"}]
 
 
 def test_give_feedback_orders_tips_by_time_whole_climb_last():
@@ -52,7 +54,7 @@ def test_rule_decorator_registers_and_keeps_function(monkeypatch):
     assert climbing.feedback.RULES == [always]
     assert always({}) == [Tip("always", "hi", None)]  # still callable as normal
     assert give_feedback({}) == [{"rule": "always", "message": "hi", "time_s": None, "evidence": {},
-                                  "title": "", "hint": ""}]
+                                  "title": "", "hint": "", "kind": "fix"}]
 
 
 # long_pause
@@ -261,18 +263,28 @@ def test_big_reach_without_holds():
 
 # Every rule
 
+# Two climbs that, between them, set off every rule: one to fix, one done well.
+BAD_CLIMB = {
+    "metrics": {"duration_s": 20.0, "pauses": [{"start_s": 1.0, "end_s": 104.25}],
+                "straight_arm_share": {"left": 0.1, "right": 0.1}, "path_efficiency": 0.25},
+    "route": {"path_efficiency": 0.01, "off_balance_share": 0.4,
+              "off_balance": [{"start_s": 2.0, "end_s": 3.5, "side": "right", "max_offset": 0.2}],
+              "moves": [{"limb": "right_hand", "hold": 1, "from_hold": 0, "start_s": 4.0,
+                         "end_s": 5.0, "reach": 0.99}]},
+}
+GOOD_CLIMB = {
+    "metrics": {"duration_s": 20.0, "pauses": [{"start_s": 1.0, "end_s": 2.0}],
+                "straight_arm_share": {"left": 0.7, "right": 0.8}, "path_efficiency": 0.9},
+    "route": {"path_efficiency": 0.9, "off_balance_share": 0.05, "off_balance": [],
+              "moves": [{"limb": "left_foot", "hold": 2, "from_hold": 0, "start_s": 3.0,
+                         "end_s": 3.5, "reach": 0.3},
+                        {"limb": "right_hand", "hold": 3, "from_hold": 1, "start_s": 4.0,
+                         "end_s": 4.6, "reach": 0.4}]},
+}
+
+
 def test_every_rule_has_a_short_title_and_hint_for_the_phone():
-    # A climb that sets off all of the rules at once.
-    summary = {
-        "metrics": {"pauses": [{"start_s": 1.0, "end_s": 104.25}],
-                    "straight_arm_share": {"left": 0.1, "right": 0.1},
-                    "path_efficiency": 0.25},
-        "route": {"path_efficiency": 0.01,
-                  "off_balance": [{"start_s": 2.0, "end_s": 3.5, "side": "right", "max_offset": 0.2}],
-                  "moves": [{"limb": "right_hand", "hold": 1, "from_hold": 0, "start_s": 4.0,
-                             "end_s": 5.0, "reach": 0.99}]},
-    }
-    tips = give_feedback(summary)
+    tips = give_feedback(BAD_CLIMB) + give_feedback(GOOD_CLIMB)
 
     assert {tip["rule"] for tip in tips} == {rule.__name__ for rule in climbing.feedback.RULES}
     for tip in tips:
@@ -280,7 +292,67 @@ def test_every_rule_has_a_short_title_and_hint_for_the_phone():
         assert 0 < len(tip["hint"]) <= 40, tip["hint"]
 
 
+def test_a_climb_gets_only_fixes_or_only_praise_for_the_same_thing():
+    assert {tip["kind"] for tip in give_feedback(BAD_CLIMB)} == {"fix"}
+    assert {tip["kind"] for tip in give_feedback(GOOD_CLIMB)} == {"good"}
+
+
 def test_short_text_names_the_numbers_and_side():
     assert long_pause(pauses((1.0, 5.2)))[0].title == "Paused 4.2 s"
     assert big_reach(moves(("right_hand", 4.0, 0.75)))[0].title == "Big reach (75%)"
     assert barn_door(off_balance((1.0, 2.0, "right", 0.1)))[0].hint == "Flag your left leg to stay square"
+
+
+# Good tips
+
+def test_straight_arms_needs_every_seen_arm_straight_enough():
+    assert straight_arms({"metrics": {"straight_arm_share": {"left": 0.7, "right": 0.6}}})[0].kind == "good"
+    assert straight_arms({"metrics": {"straight_arm_share": {"left": 0.7, "right": 0.5}}}) == []
+    # An arm never seen doesn't count against the climber...
+    assert straight_arms({"metrics": {"straight_arm_share": {"left": 0.7, "right": None}}})
+    # ...but with no arm seen at all there's nothing to praise.
+    assert straight_arms({"metrics": {"straight_arm_share": {"left": None, "right": None}}}) == []
+
+
+def test_smooth_climbing():
+    def climb(duration, *spans):
+        return {"metrics": {"duration_s": duration, **pauses(*spans)["metrics"]}}
+
+    assert smooth_climbing(climb(20.0, (1.0, 2.5)))[0].title == "Smooth climbing"
+    assert smooth_climbing(climb(20.0, (1.0, 4.0))) == []  # a 3 s stop is a long pause
+    assert smooth_climbing(climb(6.0)) == []                # too short to call smooth
+
+
+def test_efficient_line_prefers_the_route():
+    assert efficient_line({"metrics": {"path_efficiency": 0.9}})[0].evidence["path_efficiency"] == 0.9
+    assert efficient_line({"metrics": {"path_efficiency": 0.9}, "route": {"path_efficiency": 0.6}}) == []
+    assert efficient_line({"metrics": {"path_efficiency": None}}) == []
+
+
+def test_balanced_needs_holds_and_no_barn_door():
+    assert balanced({"route": {"off_balance_share": 0.05, "off_balance": []}})[0].hint == "Hips stayed over your holds"
+    assert balanced({"route": {"off_balance_share": 0.05,
+                               "off_balance": [{"start_s": 1, "end_s": 2, "side": "left", "max_offset": 0.1}]}}) == []
+    assert balanced({"route": {"off_balance_share": 0.3, "off_balance": []}}) == []
+    assert balanced({"metrics": {}}) == []  # no labelled holds
+
+
+def test_feet_first_after_a_step_up():
+    climb = moves(("left_foot", 2.0, 0.2), ("right_hand", 3.5, 0.4))  # foot lands at 3.0
+
+    tips = feet_first(climb)
+
+    assert [(tip.time_s, tip.kind) for tip in tips] == [(3.5, "good")]
+
+
+def test_feet_first_needs_a_recent_step_and_an_easy_reach():
+    assert feet_first(moves(("left_foot", 0.0, 0.2), ("right_hand", 5.0, 0.4))) == []  # step too long ago
+    assert feet_first(moves(("left_foot", 2.0, 0.2), ("right_hand", 3.5, 0.6))) == []  # still a stretch
+    assert feet_first(moves(("right_hand", 3.5, 0.4))) == []                           # no step at all
+
+
+def test_feet_first_praises_only_a_few_moments():
+    steps = [("left_foot", t, 0.2) for t in range(0, 20, 2)]
+    reaches = [("right_hand", t + 1.5, 0.3) for t in range(0, 20, 2)]
+
+    assert len(feet_first(moves(*steps, *reaches))) == 3

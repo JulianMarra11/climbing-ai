@@ -6,6 +6,8 @@ has nothing to say. Rules only read that JSON-ready summary, so they can be
 tested with a small hand-written dict and never need a video or numpy.
 
 Add a rule by decorating it with @rule; give_feedback runs every registered rule.
+Most rules spot something to fix; the ones at the end spot something done well
+(kind "good"), so a climber also hears what to keep doing.
 """
 from dataclasses import asdict, dataclass, field
 
@@ -28,6 +30,7 @@ class Tip:
     # replays: a title of at most 20 characters and a hint of at most 40.
     title: str = ""
     hint: str = ""
+    kind: str = "fix"  # "fix" for something to work on, "good" for something done well
 
     def to_dict(self):
         return asdict(self)
@@ -172,4 +175,129 @@ def big_reach(summary):
              "reach": reach, "threshold": BIG_REACH},
             title=f"Big reach ({percent}%)",
             hint="Step your feet up first"))
+    return tips
+
+
+# Good tips: something done well. Each is the mirror of a fix rule above, with a
+# stricter threshold so a climb never gets both the tip and its opposite.
+
+GOOD_STRAIGHT_ARM_SHARE = 0.6  # of the climb, for every arm that was seen
+
+
+@rule
+def straight_arms(summary):
+    """Both arms straight most of the climb: hanging on the skeleton, not the biceps."""
+    shares = summary.get("metrics", {}).get("straight_arm_share", {})
+    seen = [shares[side] for side in ("left", "right") if shares.get(side) is not None]
+    if not seen or min(seen) < GOOD_STRAIGHT_ARM_SHARE:
+        return []
+    return [Tip(
+        "straight_arms",
+        "You kept your arms straight most of the climb, hanging on your skeleton instead of "
+        "your biceps. That's what saves your grip for the top.",
+        None,
+        {"straight_arm_share": shares, "threshold": GOOD_STRAIGHT_ARM_SHARE},
+        title="Straight arms",
+        hint="Hanging on your skeleton saves grip",
+        kind="good")]
+
+
+SMOOTH_MIN_DURATION_S = 10.0  # shorter clips are too short to call smooth
+
+
+@rule
+def smooth_climbing(summary):
+    """A climb of some length with no long stop (the opposite of long_pause)."""
+    metrics = summary.get("metrics", {})
+    duration = metrics.get("duration_s")
+    if duration is None or duration < SMOOTH_MIN_DURATION_S:
+        return []
+    longest = max((pause["end_s"] - pause["start_s"] for pause in metrics.get("pauses", [])),
+                  default=0)
+    if longest >= LONG_PAUSE_S:
+        return []
+    return [Tip(
+        "smooth_climbing",
+        f"You never stopped for {LONG_PAUSE_S:g} s or more: you kept moving from hold to "
+        "hold, which saves energy on longer routes.",
+        None,
+        {"longest_pause_s": round(longest, 2), "threshold_s": LONG_PAUSE_S},
+        title="Smooth climbing",
+        hint="You kept moving, no long stops",
+        kind="good")]
+
+
+GOOD_PATH_EFFICIENCY = 0.8
+
+
+@rule
+def efficient_line(summary):
+    """The hips took a direct path (the opposite of wasted_movement)."""
+    efficiency = summary.get("route", {}).get("path_efficiency")
+    if efficiency is None:
+        efficiency = summary.get("metrics", {}).get("path_efficiency")
+    if efficiency is None or efficiency < GOOD_PATH_EFFICIENCY:
+        return []
+    return [Tip(
+        "efficient_line",
+        "Your hips took a direct line up the route, with little shuffling or readjusting.",
+        None,
+        {"path_efficiency": efficiency, "threshold": GOOD_PATH_EFFICIENCY},
+        title="Efficient line",
+        hint="Your hips took a direct path",
+        kind="good")]
+
+
+GOOD_OFF_BALANCE_SHARE = 0.1  # of the climb; needs labelled holds
+
+
+@rule
+def balanced(summary):
+    """Hips over the holds nearly all climb, with no barn door (needs labelled holds)."""
+    route = summary.get("route", {})
+    share = route.get("off_balance_share")
+    if share is None or share > GOOD_OFF_BALANCE_SHARE or route.get("off_balance"):
+        return []
+    return [Tip(
+        "balanced",
+        "Your hips stayed over the holds you were using almost the whole climb, so you "
+        "never had to fight to stay on the wall.",
+        None,
+        {"off_balance_share": share, "threshold": GOOD_OFF_BALANCE_SHARE},
+        title="Balanced",
+        hint="Hips stayed over your holds",
+        kind="good")]
+
+
+FEET_FIRST_REACH = 0.45  # of climber height: an easy reach
+FEET_FIRST_GAP_S = 1.5   # the foot move ended at most this long before the hand set off
+FEET_FIRST_MAX_TIPS = 3  # praise a few moments, not every move
+
+
+@rule
+def feet_first(summary):
+    """A hand move that came easily because a foot stepped up just before it: the
+    habit big_reach asks for. One tip per moment, at most a few per climb."""
+    moves = summary.get("route", {}).get("moves", [])
+    foot_ends = [move["end_s"] for move in moves if move["limb"].endswith("_foot")]
+    tips = []
+    for move in moves:
+        if not move["limb"].endswith("_hand") or move["reach"] is None:
+            continue
+        if move["reach"] > FEET_FIRST_REACH:
+            continue
+        if not any(0 <= move["start_s"] - end <= FEET_FIRST_GAP_S for end in foot_ends):
+            continue
+        tips.append(Tip(
+            "feet_first",
+            "You stepped your feet up before this move, so the hold was an easy reach "
+            "instead of a stretch.",
+            move["start_s"],
+            {"limb": move["limb"], "hold": move["hold"], "reach": move["reach"],
+             "threshold": FEET_FIRST_REACH},
+            title="Feet first",
+            hint="You stepped up, then reached",
+            kind="good"))
+        if len(tips) == FEET_FIRST_MAX_TIPS:
+            break
     return tips
