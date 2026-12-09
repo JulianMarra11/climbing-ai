@@ -63,6 +63,88 @@ final class Replay {
     }
 }
 
+/// Plays a climb for the results: on a loop at 2x while it's being analyzed, then once
+/// at normal speed with the tips, saying when it reaches the end.
+@Observable
+final class ClipPlayer {
+    let player: AVPlayer
+    /// Seconds into the clip.
+    private(set) var time: Double = 0
+    private(set) var length: Double = 0
+
+    @ObservationIgnored private var looping = false
+    @ObservationIgnored private var onEnd: (() -> Void)?
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var endObserver: NSObjectProtocol?
+
+    init(video: URL) {
+        let item = AVPlayerItem(url: video)
+        player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 20), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.update(time) }
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reachedEnd() }
+        }
+    }
+
+    /// Plays from the start, over and over, at `rate` (2 = double speed).
+    func loop(rate: Float) {
+        looping = true
+        onEnd = nil
+        start(rate: rate)
+    }
+
+    /// Plays from the start once at normal speed, then calls `onEnd`.
+    func playOnce(onEnd: @escaping () -> Void) {
+        looping = false
+        self.onEnd = onEnd
+        start(rate: 1)
+    }
+
+    /// Call before throwing the player away.
+    func stop() {
+        player.pause()
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+        }
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        timeObserver = nil
+        endObserver = nil
+        onEnd = nil
+    }
+
+    private func start(rate: Float) {
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        player.defaultRate = rate
+        player.play()
+    }
+
+    private func reachedEnd() {
+        if looping {
+            start(rate: player.defaultRate)
+        } else {
+            let done = onEnd
+            onEnd = nil
+            done?()
+        }
+    }
+
+    private func update(_ time: CMTime) {
+        self.time = max(0, time.seconds)
+        if let length = player.currentItem?.duration.seconds, length.isFinite {
+            self.length = length
+        }
+    }
+}
+
 /// Shows a `Replay`'s video, filling its space.
 struct ReplayView: UIViewRepresentable {
     let player: AVPlayer

@@ -13,6 +13,8 @@ struct RecordScreen: View {
     @State private var stoppedAt: Date?
     @State private var replay: Replay?
     @State private var savedNotice = false
+    /// The kept take being analyzed and replayed with tips.
+    @State private var results: URL?
 
     enum Access { case checking, allowed, denied }
 
@@ -50,8 +52,14 @@ struct RecordScreen: View {
             }
 
             countdownNumber
+
+            if let results {
+                ResultsScreen(video: results, onFinished: finishResults)
+                    .transition(.opacity)
+            }
         }
         .preferredColorScheme(.dark)
+        .animation(.easeOut(duration: 0.3), value: results)
         .animation(.easeOut(duration: 0.2), value: replay != nil)
         .animation(.easeOut(duration: 0.2), value: savedNotice)
         .sensoryFeedback(.impact(weight: .medium), trigger: isRecording)
@@ -286,10 +294,17 @@ struct RecordScreen: View {
         replay?.stop()
         replay = nil
         flow.confirm()
-        // Pose detection will pick the take up from here; for now it's saved on the phone.
         let filmedAt = (stoppedAt ?? .now) - length
-        _ = try? Takes.keep(video, in: Takes.folder, filmedAt: filmedAt)
+        let kept = (try? Takes.keep(video, in: Takes.folder, filmedAt: filmedAt)) ?? video
+        camera.stop()  // not needed while the results show; saves battery
+        results = kept
+    }
+
+    /// Back to the camera once the results are done (the log screen will come first).
+    private func finishResults() {
+        results = nil
         flow = RecordingFlow()
+        camera.start(position: info?.position ?? .back) { newInfo in if let newInfo { info = newInfo } }
         savedNotice = true
         Task {
             try? await Task.sleep(for: .seconds(1.8))
