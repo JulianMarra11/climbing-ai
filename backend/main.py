@@ -1,5 +1,8 @@
+import base64
+import hashlib
 import json
 import logging
+import re
 import threading
 import uuid
 from pathlib import Path
@@ -72,6 +75,46 @@ class PosesUpload(BaseModel):
     height: int = Field(gt=0, le=10_000)
     poses: list[PoseIn] = Field(min_length=1, max_length=MAX_POSE_FRAMES)
     holds: dict | None = None  # optional: the .holds.json from hold_labeler.py
+
+
+def _inline_hashes(html, tag):
+    """CSP sources ('sha256-...') for each inline <script> or <style> block in a page."""
+    return " ".join(
+        "'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
+        for block in re.findall(rf"<{tag}>(.*?)</{tag}>", html, re.DOTALL))
+
+
+_page = UPLOAD_PAGE.read_text(encoding="utf-8")
+# The upload page may only run its own inline script and style (matched by hash, so an
+# injected <script> wouldn't run) and only talk to this server.
+UPLOAD_PAGE_CSP = (f"default-src 'none'; script-src {_inline_hashes(_page, 'script')}; "
+                   f"style-src {_inline_hashes(_page, 'style')}; connect-src 'self'; "
+                   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+# JSON answers never need to load anything.
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",  # don't guess a different file type than we said
+    "X-Frame-Options": "DENY",  # no other site may show these pages in a frame
+    "Referrer-Policy": "no-referrer",
+    # Browsers only ever use HTTPS for this site for a year (they ignore it over plain HTTP).
+    "Strict-Transport-Security": "max-age=31536000",
+}
+# The /docs pages load Swagger UI from a CDN with inline scripts, so a strict policy
+# would break them; they still get the other headers.
+DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc"}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Browser protections on every response, errors included."""
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.path == "/":
+        response.headers["Content-Security-Policy"] = UPLOAD_PAGE_CSP
+    elif request.url.path not in DOCS_PATHS:
+        response.headers["Content-Security-Policy"] = API_CSP
+    return response
 
 
 @app.get("/", include_in_schema=False)
