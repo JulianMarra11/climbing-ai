@@ -5,8 +5,8 @@ import SwiftUI
 /// small card for each tip at its moment. Tips about the whole climb follow at the end.
 struct ResultsScreen: View {
     let video: URL
-    /// Called when the climber has seen everything (the log screen comes next).
-    var onFinished: () -> Void
+    /// Called with the tips once the climber has seen everything (the log screen is next).
+    var onFinished: ([ClimbTip]) -> Void
 
     @State private var player: ClipPlayer
     @State private var step = Step.analyzing
@@ -25,7 +25,7 @@ struct ResultsScreen: View {
     /// Pose detection's share of the ring; the server's answer fills the rest.
     static let poseShare = 0.85
 
-    init(video: URL, onFinished: @escaping () -> Void) {
+    init(video: URL, onFinished: @escaping ([ClimbTip]) -> Void) {
         self.video = video
         self.onFinished = onFinished
         _player = State(initialValue: ClipPlayer(video: video))
@@ -123,7 +123,7 @@ struct ResultsScreen: View {
                 .padding(.horizontal, 36)
             Button("Try again") { attempt += 1 }
                 .buttonStyle(.borderedProminent)
-            Button("Skip", action: onFinished)
+            Button("Skip") { onFinished([]) }
                 .foregroundStyle(.white.opacity(0.75))
         }
     }
@@ -158,7 +158,7 @@ struct ResultsScreen: View {
             try? await Task.sleep(for: .seconds(tipShowSeconds))
         }
         endTip = nil
-        onFinished()
+        onFinished(tips)
     }
 }
 

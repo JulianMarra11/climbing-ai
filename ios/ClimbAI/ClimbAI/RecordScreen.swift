@@ -15,6 +15,13 @@ struct RecordScreen: View {
     @State private var savedNotice = false
     /// The kept take being analyzed and replayed with tips.
     @State private var results: URL?
+    /// After the results: the kept take and its tips, waiting to be logged.
+    @State private var logging: Logging?
+
+    struct Logging: Equatable {
+        var video: URL
+        var tips: [ClimbTip]
+    }
 
     enum Access { case checking, allowed, denied }
 
@@ -54,12 +61,21 @@ struct RecordScreen: View {
             countdownNumber
 
             if let results {
-                ResultsScreen(video: results, onFinished: finishResults)
+                ResultsScreen(video: results) { tips in
+                    logging = Logging(video: results, tips: tips)
+                    self.results = nil
+                }
+                .transition(.opacity)
+            }
+
+            if let logging {
+                LogScreen(video: logging.video, tips: logging.tips, onDone: finishLog)
                     .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
         .animation(.easeOut(duration: 0.3), value: results)
+        .animation(.easeOut(duration: 0.3), value: logging)
         .animation(.easeOut(duration: 0.2), value: replay != nil)
         .animation(.easeOut(duration: 0.2), value: savedNotice)
         .sensoryFeedback(.impact(weight: .medium), trigger: isRecording)
@@ -300,11 +316,13 @@ struct RecordScreen: View {
         results = kept
     }
 
-    /// Back to the camera once the results are done (the log screen will come first).
-    private func finishResults() {
-        results = nil
+    /// Back to the camera once the climb is logged or skipped. Keeping the log on the
+    /// phone comes with the history list; for now only the notice shows it was saved.
+    private func finishLog(_ log: ClimbLog?) {
+        logging = nil
         flow = RecordingFlow()
         camera.start(position: info?.position ?? .back) { newInfo in if let newInfo { info = newInfo } }
+        guard log != nil else { return }
         savedNotice = true
         Task {
             try? await Task.sleep(for: .seconds(1.8))
