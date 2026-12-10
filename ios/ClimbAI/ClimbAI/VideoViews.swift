@@ -64,7 +64,8 @@ final class Replay {
 }
 
 /// Plays a climb for the results: on a loop at 2x while it's being analyzed, then once
-/// at normal speed with the tips, saying when it reaches the end.
+/// at normal speed with the tips, saying when it reaches the end. Also plays one tip's
+/// moment and holds its last frame.
 @Observable
 final class ClipPlayer {
     let player: AVPlayer
@@ -76,6 +77,8 @@ final class ClipPlayer {
     @ObservationIgnored private var onEnd: (() -> Void)?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var momentObserver: Any?
+    @ObservationIgnored private var momentEnd = CMTime.zero
 
     init(video: URL) {
         let item = AVPlayerItem(url: video)
@@ -107,8 +110,45 @@ final class ClipPlayer {
         start(rate: 1)
     }
 
+    /// Plays from `start` to `end` (seconds) at normal speed, holds the frame at `end`,
+    /// then calls `onEnd`.
+    func playMoment(from start: Double, to end: Double, onEnd: @escaping () -> Void) {
+        looping = false
+        clearMoment()
+        momentEnd = CMTime(seconds: end, preferredTimescale: 600)
+        // If the clip runs out before `end`, its end-of-clip notice holds the frame instead.
+        self.onEnd = onEnd
+        guard end - start > 0.05 else {
+            holdMoment()
+            return
+        }
+        momentObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: momentEnd)], queue: .main) {
+            [weak self] in MainActor.assumeIsolated { self?.holdMoment() }
+        }
+        player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.defaultRate = 1
+        player.play()
+    }
+
+    private func holdMoment() {
+        clearMoment()
+        player.pause()
+        player.seek(to: momentEnd, toleranceBefore: .zero, toleranceAfter: .zero)
+        let done = onEnd
+        onEnd = nil
+        done?()
+    }
+
+    private func clearMoment() {
+        if let momentObserver {
+            player.removeTimeObserver(momentObserver)
+        }
+        momentObserver = nil
+    }
+
     /// Call before throwing the player away.
     func stop() {
+        clearMoment()
         player.pause()
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
@@ -128,7 +168,9 @@ final class ClipPlayer {
     }
 
     private func reachedEnd() {
-        if looping {
+        if momentObserver != nil {
+            holdMoment()
+        } else if looping {
             start(rate: player.defaultRate)
         } else {
             let done = onEnd

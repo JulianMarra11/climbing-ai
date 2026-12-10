@@ -15,12 +15,15 @@ struct RecordScreen: View {
     @State private var savedNotice = false
     /// The kept take being analyzed and replayed with tips.
     @State private var results: URL?
-    /// After the results: the kept take and its tips, waiting to be logged.
-    @State private var logging: Logging?
+    /// After the results: the kept take, its tips and poses, for the tips list and then
+    /// the log screen.
+    @State private var review: Review?
 
-    struct Logging: Equatable {
+    struct Review: Equatable {
         var video: URL
         var tips: [ClimbTip]
+        var clip: PoseClip?
+        var logging = false
     }
 
     enum Access { case checking, allowed, denied }
@@ -61,21 +64,30 @@ struct RecordScreen: View {
             countdownNumber
 
             if let results {
-                ResultsScreen(video: results) { tips in
-                    logging = Logging(video: results, tips: tips)
+                ResultsScreen(video: results) { tips, clip in
+                    // No tips (analysis failed and was skipped): nothing to list, go to the log.
+                    review = Review(video: results, tips: tips, clip: clip, logging: tips.isEmpty)
                     self.results = nil
                 }
                 .transition(.opacity)
             }
 
-            if let logging {
-                LogScreen(video: logging.video, tips: logging.tips, onDone: finishLog)
+            if let review {
+                if review.logging {
+                    LogScreen(video: review.video, tips: review.tips, onDone: finishLog)
+                        .transition(.opacity)
+                } else {
+                    TipsScreen(video: review.video, tips: review.tips, clip: review.clip) {
+                        self.review?.logging = true
+                    }
                     .transition(.opacity)
+                }
             }
         }
         .preferredColorScheme(.dark)
         .animation(.easeOut(duration: 0.3), value: results)
-        .animation(.easeOut(duration: 0.3), value: logging)
+        .animation(.easeOut(duration: 0.3), value: review?.logging)
+        .animation(.easeOut(duration: 0.3), value: review == nil)
         .animation(.easeOut(duration: 0.2), value: replay != nil)
         .animation(.easeOut(duration: 0.2), value: savedNotice)
         .sensoryFeedback(.impact(weight: .medium), trigger: isRecording)
@@ -319,7 +331,7 @@ struct RecordScreen: View {
     /// Back to the camera once the climb is logged or skipped. Keeping the log on the
     /// phone comes with the history list; for now only the notice shows it was saved.
     private func finishLog(_ log: ClimbLog?) {
-        logging = nil
+        review = nil
         flow = RecordingFlow()
         camera.start(position: info?.position ?? .back) { newInfo in if let newInfo { info = newInfo } }
         guard log != nil else { return }

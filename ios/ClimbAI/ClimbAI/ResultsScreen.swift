@@ -5,13 +5,15 @@ import SwiftUI
 /// small card for each tip at its moment. Tips about the whole climb follow at the end.
 struct ResultsScreen: View {
     let video: URL
-    /// Called with the tips once the climber has seen everything (the log screen is next).
-    var onFinished: ([ClimbTip]) -> Void
+    /// Called once the climber has seen everything, with the tips and the poses found on
+    /// the phone (nil if analysis failed and was skipped). The tips list is next.
+    var onFinished: ([ClimbTip], PoseClip?) -> Void
 
     @State private var player: ClipPlayer
     @State private var step = Step.analyzing
     @State private var progress = 0.0
     @State private var tips: [ClimbTip] = []
+    @State private var clip: PoseClip?
     @State private var endTip: ClimbTip?
     @State private var attempt = 0
 
@@ -25,7 +27,7 @@ struct ResultsScreen: View {
     /// Pose detection's share of the ring; the server's answer fills the rest.
     static let poseShare = 0.85
 
-    init(video: URL, onFinished: @escaping ([ClimbTip]) -> Void) {
+    init(video: URL, onFinished: @escaping ([ClimbTip], PoseClip?) -> Void) {
         self.video = video
         self.onFinished = onFinished
         _player = State(initialValue: ClipPlayer(video: video))
@@ -123,7 +125,7 @@ struct ResultsScreen: View {
                 .padding(.horizontal, 36)
             Button("Try again") { attempt += 1 }
                 .buttonStyle(.borderedProminent)
-            Button("Skip") { onFinished([]) }
+            Button("Skip") { onFinished([], nil) }
                 .foregroundStyle(.white.opacity(0.75))
         }
     }
@@ -133,11 +135,12 @@ struct ResultsScreen: View {
         progress = 0
         player.loop(rate: 2)
         do {
-            let clip = try await PoseDetector.extractPoses(from: video) { fraction in
+            let found = try await PoseDetector.extractPoses(from: video) { fraction in
                 Task { @MainActor in progress = max(progress, fraction * Self.poseShare) }
             }
+            clip = found
             progress = Self.poseShare
-            tips = try await AnalysisClient().analyze(clip)
+            tips = try await AnalysisClient().analyze(found)
             progress = 1
             try await Task.sleep(for: .milliseconds(400))
             step = .replaying
@@ -158,7 +161,7 @@ struct ResultsScreen: View {
             try? await Task.sleep(for: .seconds(tipShowSeconds))
         }
         endTip = nil
-        onFinished(tips)
+        onFinished(tips, clip)
     }
 }
 
