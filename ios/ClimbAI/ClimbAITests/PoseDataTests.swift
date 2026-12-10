@@ -22,6 +22,23 @@ struct PoseDataTests {
         #expect(frameTimestamp(elapsedMs: 66.6667, index: 2, fps: 30, lastMs: 0) == 67)
     }
 
+    @Test func aReadThatStopsAfterOneFrameIsCaught() {
+        // What CI saw: a 1 s clip at 30 fps where the decoder gave up after a frame or two.
+        #expect(readStoppedEarly(framesRead: 1, duration: 1, fps: 30))
+        #expect(readStoppedEarly(framesRead: 2, duration: 1, fps: 30))
+    }
+
+    @Test func aWholeReadIsNotFlagged() {
+        #expect(!readStoppedEarly(framesRead: 30, duration: 1, fps: 30))
+        #expect(!readStoppedEarly(framesRead: 29, duration: 1, fps: 30))   // a trimmed frame
+        #expect(!readStoppedEarly(framesRead: 1, duration: 1.0 / 30, fps: 30))  // one-frame clip
+    }
+
+    @Test func anUnknownLengthIsNeverFlagged() {
+        #expect(!readStoppedEarly(framesRead: 1, duration: 0, fps: 30))
+        #expect(!readStoppedEarly(framesRead: 1, duration: .nan, fps: 30))
+    }
+
     @Test func brokenTimestampsFallBackToTheFrameNumber() {
         #expect(frameTimestamp(elapsedMs: nil, index: 3, fps: 30, lastMs: 67) == 100)
         #expect(frameTimestamp(elapsedMs: .nan, index: 3, fps: 30, lastMs: 67) == 100)

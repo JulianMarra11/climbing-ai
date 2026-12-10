@@ -76,6 +76,14 @@ nonisolated func frameTimestamp(elapsedMs: Double?, index: Int, fps: Double, las
     return max(lastMs + 1, Int(elapsed.rounded(.toNearestOrEven)))
 }
 
+/// True when reading a video stopped well before its end: the decoder can fail partway
+/// and the reader still reports it finished. A tenth of slack covers rounding and clips
+/// that trim a frame or two.
+nonisolated func readStoppedEarly(framesRead: Int, duration: Double, fps: Double) -> Bool {
+    guard duration.isFinite, duration > 0, fps > 0 else { return false }
+    return Double(framesRead) < 0.9 * duration * fps
+}
+
 private nonisolated func rounded4(_ value: Double) -> Double {
     (value * 10_000).rounded(.toNearestOrEven) / 10_000
 }
