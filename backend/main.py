@@ -29,6 +29,7 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 CHUNK_BYTES = 1024 * 1024  # copy the upload 1 MB at a time
 MAX_LABELS_BYTES = 1024 * 1024  # a labels file with hundreds of holds is still only a few KB
 UPLOAD_PAGE = Path(__file__).parent / "static" / "index.html"
+HISTORY_PAGE = Path(__file__).parent / "static" / "history.html"
 MAX_JOBS = 100  # finished results kept in memory; the oldest are forgotten first
 # Pose detection is most of the work, so analyze 15 frames a second instead of
 # every frame (30 or 60 on phones): about twice as fast, and on a real clip it
@@ -90,12 +91,17 @@ def _inline_hashes(html, tag):
         for block in re.findall(rf"<{tag}>(.*?)</{tag}>", html, re.DOTALL))
 
 
-_page = UPLOAD_PAGE.read_text(encoding="utf-8")
-# The upload page may only run its own inline script and style (matched by hash, so an
-# injected <script> wouldn't run) and only talk to this server.
-UPLOAD_PAGE_CSP = (f"default-src 'none'; script-src {_inline_hashes(_page, 'script')}; "
-                   f"style-src {_inline_hashes(_page, 'style')}; connect-src 'self'; "
-                   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+def _page_csp(page):
+    """A page may only run its own inline script and style (matched by hash, so an
+    injected <script> wouldn't run) and only talk to this server."""
+    html = page.read_text(encoding="utf-8")
+    return (f"default-src 'none'; script-src {_inline_hashes(html, 'script')}; "
+            f"style-src {_inline_hashes(html, 'style')}; connect-src 'self'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+UPLOAD_PAGE_CSP = _page_csp(UPLOAD_PAGE)
+PAGE_CSPS = {"/": UPLOAD_PAGE_CSP, "/history": _page_csp(HISTORY_PAGE)}
 # JSON answers never need to load anything.
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 SECURITY_HEADERS = {
@@ -116,8 +122,8 @@ async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    if request.url.path == "/":
-        response.headers["Content-Security-Policy"] = UPLOAD_PAGE_CSP
+    if request.url.path in PAGE_CSPS:
+        response.headers["Content-Security-Policy"] = PAGE_CSPS[request.url.path]
     elif request.url.path not in DOCS_PATHS:
         response.headers["Content-Security-Policy"] = API_CSP
     return response
@@ -127,6 +133,12 @@ async def add_security_headers(request: Request, call_next):
 def upload_page():
     """The upload page: a plain HTML form that sends the video to /analyze."""
     return FileResponse(UPLOAD_PAGE)
+
+
+@app.get("/history", include_in_schema=False)
+def history_page():
+    """Saved climbs, newest first: a page that reads GET /climbs."""
+    return FileResponse(HISTORY_PAGE)
 
 
 @app.get("/healthz")

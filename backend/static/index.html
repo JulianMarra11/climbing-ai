@@ -7,11 +7,14 @@
 <style>
   :root { color-scheme: light dark; --accent: #2f8f5b; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  header a { color: var(--accent); }
   h1 { margin-bottom: 0.25rem; }
   .lead { margin-top: 0; opacity: 0.75; }
   form { display: grid; gap: 1rem; margin: 1.5rem 0; }
   label { display: grid; gap: 0.25rem; font-weight: 600; }
   label small { font-weight: 400; opacity: 0.75; }
+  select { justify-self: start; font: inherit; padding: 0.3rem; }
   button { justify-self: start; padding: 0.6rem 1.4rem; font: inherit; border: 0; border-radius: 6px;
            background: var(--accent); color: white; cursor: pointer; }
   button:disabled { opacity: 0.5; cursor: wait; }
@@ -26,12 +29,35 @@
 </style>
 </head>
 <body>
-<h1>Climbing AI</h1>
+<header><h1>Climbing AI</h1><a href="/history">History</a></header>
 <p class="lead">Upload a video of a climb filmed from a still camera to get coaching tips.</p>
 
 <form id="upload">
   <label>Climbing video
     <input type="file" name="video" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" required>
+  </label>
+  <label>Grade <small>(optional: saved with the climb in your history)</small>
+    <select name="grade">
+      <option value="">No grade</option>
+      <option>V0</option>
+      <option>V1</option>
+      <option>V2</option>
+      <option>V3</option>
+      <option>V4</option>
+      <option>V5</option>
+      <option>V6</option>
+      <option>V7</option>
+      <option>V8</option>
+      <option>V9</option>
+      <option>V10</option>
+      <option>V11</option>
+      <option>V12</option>
+      <option>V13</option>
+      <option>V14</option>
+      <option>V15</option>
+      <option>V16</option>
+      <option>V17</option>
+    </select>
   </label>
   <label>Hold labels <small>(optional: the .holds.json from hold_labeler.py, for balance and reach tips)</small>
     <input type="file" name="holds" accept=".json,application/json">

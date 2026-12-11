@@ -3,6 +3,7 @@ import base64
 import hashlib
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 import backend.main
@@ -12,7 +13,7 @@ client = TestClient(app)
 
 
 def test_every_response_gets_the_basic_protections():
-    for path in ["/", "/healthz", "/jobs/no-such-job", "/docs"]:
+    for path in ["/", "/history", "/healthz", "/jobs/no-such-job", "/docs"]:
         headers = client.get(path).headers
         assert headers["x-content-type-options"] == "nosniff", path
         assert headers["x-frame-options"] == "DENY", path
@@ -32,8 +33,9 @@ def test_api_answers_may_not_load_anything():
     assert client.get("/healthz").headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 
 
-def test_upload_page_may_only_run_its_own_script_and_style():
-    response = client.get("/")
+@pytest.mark.parametrize("path", ["/", "/history"])
+def test_pages_may_only_run_their_own_script_and_style(path):
+    response = client.get(path)
     policy = response.headers["content-security-policy"]
     page = response.text
 

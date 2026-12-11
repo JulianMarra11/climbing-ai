@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History · Climbing AI</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f8f5b; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  header a { color: var(--accent); }
+  h1 { margin-bottom: 0.25rem; }
+  .note { margin-top: 0; opacity: 0.6; font-size: 0.9rem; }
+  .error { color: #c0392b; }
+  details { border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+  summary { display: grid; grid-template-columns: 1fr 4rem 4.5rem; gap: 1rem; padding: 0.75rem 0;
+            cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "›"; position: absolute; right: 0; }
+  details { position: relative; }
+  details[open] summary::after { content: "⌄"; }
+  .grade { font-weight: 600; }
+  .count { opacity: 0.75; }
+  ol { padding-left: 1.25rem; margin-top: 0; }
+  li { margin-bottom: 0.75rem; }
+  .when { font-weight: 600; }
+</style>
+</head>
+<body>
+<header><h1>Your climbs</h1><a href="/">Analyze a climb</a></header>
+<p class="note">Saved on the server; the free hosting clears it now and then.</p>
+
+<p id="status" role="status">Loading…</p>
+<div id="climbs"></div>
+
+<script>
+const status = document.getElementById("status");
+const list = document.getElementById("climbs");
+
+load();
+
+async function load() {
+  try {
+    const response = await fetch("/climbs");
+    if (!response.ok) throw new Error(`Couldn't load your climbs (${response.status}).`);
+    const climbs = await response.json();
+    status.textContent = climbs.length ? "" : "No climbs yet. Analyze one and it shows up here.";
+    list.replaceChildren(...climbs.map(row));
+  } catch (error) {
+    status.className = "error";
+    status.textContent = error.message;
+  }
+}
+
+function row(climb) {
+  // textContent, never innerHTML: the page never runs text that came back from the server.
+  const tips = climb.result.feedback || [];
+  const summary = document.createElement("summary");
+  summary.append(
+    cell("span", "", when(climb.analyzed_at)),
+    cell("span", "grade", climb.grade || "—"),
+    cell("span", "count", tips.length === 1 ? "1 tip" : `${tips.length} tips`),
+  );
+  const items = document.createElement("ol");
+  for (const tip of tips) {
+    const item = document.createElement("li");
+    const time = cell("span", "when", tip.time_s === null ? "Whole climb: " : `At ${tip.time_s.toFixed(1)} s: `);
+    item.append(time, tip.message);
+    items.append(item);
+  }
+  if (!tips.length) items.append(cell("li", "", "No tips for this climb."));
+  const details = document.createElement("details");
+  details.append(summary, items);
+  return details;
+}
+
+function cell(tag, className, text) {
+  return Object.assign(document.createElement(tag), { className, textContent: text });
+}
+
+function when(iso) {
+  // Saved in UTC; shown in the climber's own time zone, like "Dec 11, 6:28 PM".
+  return new Date(iso).toLocaleString(undefined,
+    { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+</script>
+</body>
+</html>
