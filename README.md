@@ -69,21 +69,11 @@ curl http://127.0.0.1:8000/jobs/JOB_ID                                     # rep
 
 The result then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height), `path_efficiency` (the hold-to-hold path your hands took divided by how far your hips travelled, so a zigzag route isn't counted as wasted movement), `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used, and `off_balance`, each stretch of at least 0.5 s when it did (with the side and the worst offset).
 
-If the pose was already found on the device (the planned iOS app runs MediaPipe on the phone), skip the video: `POST /analyze-poses` takes JSON in the format `extract_poses` returns, `{"fps", "width", "height", "poses"}`, plus an optional `holds` with the labels file's contents. It answers straight away with the same result as a finished `/analyze` job (no `filename`), because the slow part already happened on the phone. Every pose needs all 33 landmarks or `null`; up to 9000 frames (10 minutes at 15 fps) and 25 MB.
+If you already have the landmarks (for example from running MediaPipe yourself), skip the video: `POST /analyze-poses` takes JSON in the format `extract_poses` returns, `{"fps", "width", "height", "poses"}`, plus an optional `holds` with the labels file's contents. It answers straight away with the same result as a finished `/analyze` job (no `filename`), because the slow part already happened elsewhere. Every pose needs all 33 landmarks or `null`; up to 9000 frames (10 minutes at 15 fps) and 25 MB.
 
 ```bash
 .venv/bin/uvicorn backend.main:app --reload
 ```
-
-## iPhone app
-
-The SwiftUI app in `ios/ClimbAI` films a climb and finds the pose on the phone with MediaPipe (Google's [MediaPipe package](https://github.com/google-ai-edge/mediapipe), pinned to 1.3.0, which Xcode fetches by itself). The pose model isn't in git, so put it inside the app once before building:
-
-```bash
-ios/get_pose_model.sh
-```
-
-It copies `pose_landmarker_lite.task` from the project root if you have it, otherwise downloads it, and checks its SHA-256. Then open `ios/ClimbAI/ClimbAI.xcodeproj` in Xcode 27. The camera only works on a real iPhone, not in the Simulator.
 
 ## Tests
 

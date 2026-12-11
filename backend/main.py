@@ -50,7 +50,7 @@ class JobError(Exception):
     """A problem with the upload itself, whose message is safe to show the uploader."""
 
 
-# The /analyze-poses upload: the same format extract_poses returns, so a phone that
+# The /analyze-poses upload: the same format extract_poses returns, so a client that
 # ran the pose model itself can send its results instead of the video. Pydantic
 # checks every field and FastAPI answers 422 with what's wrong. FiniteFloat refuses
 # NaN and infinity, which Python's json module would otherwise let through.
@@ -173,7 +173,7 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
 
 @app.post("/analyze-poses")
 async def analyze_poses(request: Request):
-    """Summary and tips for landmarks that were found on the phone, so the video
+    """Summary and tips for landmarks that were found elsewhere, so the video
     never has to be uploaded. Send JSON in the format extract_poses returns,
     {"fps", "width", "height", "poses"}, plus an optional "holds" with the
     labels for this clip. With no pose detection to run, this answers at once

@@ -1,4 +1,4 @@
-"""POST /analyze-poses: landmarks from the phone instead of a video."""
+"""POST /analyze-poses: landmarks sent instead of a video."""
 import json
 
 from fastapi.testclient import TestClient

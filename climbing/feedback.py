@@ -26,7 +26,7 @@ class Tip:
     message: str          # the advice, written for the climber
     time_s: float | None  # when in the clip it happened; None for whole-climb tips
     evidence: dict = field(default_factory=dict)  # the numbers behind the tip
-    # The short version for the phone's tip card, read in a second while the climb
+    # A short version for small screens, read in a second while the climb
     # replays: a title of at most 20 characters and a hint of at most 40.
     title: str = ""
     hint: str = ""

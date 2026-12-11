@@ -283,7 +283,7 @@ GOOD_CLIMB = {
 }
 
 
-def test_every_rule_has_a_short_title_and_hint_for_the_phone():
+def test_every_rule_has_a_short_title_and_hint():
     tips = give_feedback(BAD_CLIMB) + give_feedback(GOOD_CLIMB)
 
     assert {tip["rule"] for tip in tips} == {rule.__name__ for rule in climbing.feedback.RULES}
