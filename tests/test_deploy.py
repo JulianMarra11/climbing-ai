@@ -36,3 +36,9 @@ def test_system_libraries_mediapipe_and_opencv_load_are_installed():
     # Without libegl1 every job failed on Render with "libEGL.so.1: cannot open shared object file".
     for package in ("libgl1", "libglib2.0-0", "libegl1", "libgles2"):
         assert package in DOCKERFILE
+
+
+def test_the_server_can_write_saved_climbs():
+    # It runs as the "app" user, which can't write /app itself; climbs go in data/.
+    assert "mkdir data && chown app data" in DOCKERFILE
+    assert DOCKERFILE.index("chown app data") < DOCKERFILE.index("USER app")

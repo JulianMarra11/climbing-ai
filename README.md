@@ -69,6 +69,17 @@ curl http://127.0.0.1:8000/jobs/JOB_ID                                     # rep
 
 The result then has a `route` with every hand and foot `move` (which hold, when, and `reach` as a fraction of the climber's height), `path_efficiency` (the hold-to-hold path your hands took divided by how far your hips travelled, so a zigzag route isn't counted as wasted movement), `off_balance_share`, the share of the climb the centre of mass spent beside the holds being used, and `off_balance`, each stretch of at least 0.5 s when it did (with the side and the worst offset).
 
+### Saved climbs
+
+Every finished `/analyze` job is saved in `data/climbs.db`, a SQLite file (set `CLIMBS_DB` to keep it somewhere else). Add the climb's grade on the V scale to the upload to save it too, and `GET /climbs` lists every saved climb, newest first, with its grade, when it was analyzed (UTC) and its result (without the landmarks). The finished job's `result` has the `climb_id` it was saved as.
+
+```bash
+curl -F video=@climb.mov -F grade=V4 http://127.0.0.1:8000/analyze
+curl http://127.0.0.1:8000/climbs
+```
+
+On the live site the history doesn't last: Render's free plan wipes the disk on every redeploy and whenever the server sleeps. There are no accounts yet, so `/climbs` lists everyone's climbs.
+
 If you already have the landmarks (for example from running MediaPipe yourself), skip the video: `POST /analyze-poses` takes JSON in the format `extract_poses` returns, `{"fps", "width", "height", "poses"}`, plus an optional `holds` with the labels file's contents. It answers straight away with the same result as a finished `/analyze` job (no `filename`), because the slow part already happened elsewhere. Every pose needs all 33 landmarks or `null`; up to 9000 frames (10 minutes at 15 fps) and 25 MB.
 
 ```bash

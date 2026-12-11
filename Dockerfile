@@ -27,7 +27,8 @@ COPY climbing climbing
 COPY backend backend
 
 # Run as a normal user, not root, so a bug in the server can't change the image.
-RUN useradd --create-home app
+# It may write only data/, where analyzed climbs are saved.
+RUN useradd --create-home app && mkdir data && chown app data
 USER app
 
 # Render tells the server which port to use in $PORT; 8000 when run by hand.

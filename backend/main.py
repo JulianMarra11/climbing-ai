@@ -2,18 +2,20 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 import uuid
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
+from backend.climbs import list_climbs, parse_grade, save_climb
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
 from climbing.pose import VideoError, extract_poses
@@ -38,6 +40,10 @@ MAX_POSES_BYTES = 25 * 1024 * 1024  # 9000 frames of landmarks is about 20 MB of
 # one small CPU and 512 MB of memory: a few videos analyzed at once would use it all up.
 MAX_RUNNING_JOBS = 2
 MAX_HOLDS = 500  # a whole bouldering wall has a few hundred; every hold is checked every frame
+# Where analyzed climbs are saved (see backend/climbs.py). data/ is git-ignored. On
+# Render's free plan the disk is wiped on every redeploy and sleep, so the live
+# site's history doesn't last; on your own computer it does.
+CLIMBS_DB = Path(os.environ.get("CLIMBS_DB", Path(__file__).resolve().parent.parent / "data" / "climbs.db"))
 
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
@@ -130,7 +136,8 @@ def health():
 
 @app.post("/analyze", status_code=202)
 def analyze(video: UploadFile, background_tasks: BackgroundTasks,
-            holds: UploadFile | None = None, include_poses: bool = False):
+            holds: UploadFile | None = None, grade: str | None = Form(None),
+            include_poses: bool = False):
     """Upload a climbing video to analyze in the background. Returns a job_id at
     once: poll GET /jobs/{job_id} until its status is "done" (with the result)
     or "failed" (with an error).
@@ -138,10 +145,17 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
     Optionally upload the .holds.json that hold_labeler.py saved for a frame of
     this video (see climbing.frames) to also get the moves and balance on the route.
     Set include_poses to also get the landmarks of every analyzed frame (a few MB for a
-    one-minute clip, which the /docs page struggles to display)."""
+    one-minute clip, which the /docs page struggles to display).
+
+    Give the climb's grade (V0 to V17) to save it with the result: every finished
+    analysis is saved, and GET /climbs lists them."""
     suffix = Path(video.filename or "").suffix.lower()
     if suffix not in VIDEO_TYPES:
         raise HTTPException(415, "Upload a video file (.mp4, .mov or .m4v).")
+    try:
+        grade = parse_grade(grade)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
     # Read the labels before the slow pose detection, so a broken file fails fast.
     labels = _read_labels(holds) if holds is not None else None
 
@@ -167,7 +181,7 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
             JOBS.pop(job_id, None)  # give its place back
         raise
     # Runs after the response is sent, so the uploader isn't kept waiting.
-    background_tasks.add_task(_run_job, job_id, path, video.filename, labels, include_poses)
+    background_tasks.add_task(_run_job, job_id, path, video.filename, labels, include_poses, grade)
     return {"job_id": job_id, "status": "running"}
 
 
@@ -202,6 +216,13 @@ async def analyze_poses(request: Request):
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/climbs")
+def climbs():
+    """Every climb analyzed through /analyze, newest first, each with its grade, when it
+    was analyzed (UTC) and its result. Without accounts yet, this is everyone's climbs."""
+    return list_climbs(CLIMBS_DB)
+
+
 @app.get("/jobs/{job_id}")
 def job_status(job_id: str):
     """A job from /analyze: "running", then "done" with "result" or "failed" with "error"."""
@@ -219,11 +240,12 @@ def _set_job(job_id, job):
             del JOBS[next(iter(JOBS))]  # dicts keep insertion order, so this is the oldest
 
 
-def _run_job(job_id, path, filename, labels, include_poses):
+def _run_job(job_id, path, filename, labels, include_poses, grade=None):
     """The slow part, in the background. Always ends the job as done or failed,
     and always deletes the uploaded video."""
     try:
-        job = {"status": "done", "result": _analyze_file(path, filename, labels, include_poses)}
+        result = _analyze_file(path, filename, labels, include_poses)
+        job = {"status": "done", "result": {**result, "climb_id": _save(result, grade, filename)}}
     except JobError as error:
         job = {"status": "failed", "error": str(error)}
     except Exception:
@@ -233,6 +255,17 @@ def _run_job(job_id, path, filename, labels, include_poses):
     finally:
         path.unlink(missing_ok=True)
     _set_job(job_id, job)
+
+
+def _save(result, grade, filename):
+    """Save a finished analysis and return its climb id, or None if saving failed:
+    the climber still gets their tips even when the history can't be written."""
+    try:
+        CLIMBS_DB.parent.mkdir(parents=True, exist_ok=True)
+        return save_climb(CLIMBS_DB, result, grade=grade, filename=filename)
+    except Exception:
+        logger.exception("Couldn't save the climb to %s", CLIMBS_DB)
+        return None
 
 
 def _analyze_file(path, filename, labels, include_poses):
