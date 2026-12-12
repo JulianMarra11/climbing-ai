@@ -32,7 +32,7 @@ def test_history_page_lists_saved_climbs():
     assert response.headers["content-type"].startswith("text/html")
     page = response.text
     assert 'getJSON("/climbs")' in page
-    assert "clears it now and then" in page  # the note about the free hosting
+    assert "clears it now and then" not in page  # climbs last now, in the hosted database
     assert "innerHTML" not in page.split("<script>")[1].replace("never innerHTML", "")
 
 def test_history_page_compares_grades():

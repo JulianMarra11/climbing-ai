@@ -4,7 +4,7 @@ Climbing AI uses MediaPipe to track one climber in a recorded video and saves an
 
 ![A replay with the pose drawn on and a coaching tip about a big reach](docs/demo.gif)
 
-**Try it live: https://climbing-ai.onrender.com** (upload a video of a climb filmed from a still camera). It runs on Render's free plan: the first visit after a quiet spell takes about a minute to wake the server, and a 40-second clip takes about 4 minutes to analyze. Uploaded videos are deleted once analyzed, and results are forgotten when the server restarts.
+**Try it live: https://climbing-ai.onrender.com** (upload a video of a climb filmed from a still camera). It runs on Render's free plan: the first visit after a quiet spell takes about a minute to wake the server, and a 40-second clip takes about 4 minutes to analyze. Uploaded videos are deleted once analyzed. Sign in to keep a history of your climbs.
 
 ## Setup
 
@@ -83,7 +83,7 @@ curl -b cookies.txt http://127.0.0.1:8000/climbs
 
 A graded climb is also compared with your earlier climbs at the same grade: once there are at least 3, it gets a tip when its path efficiency or straight-arm share is at least 20% worse than your usual there (something to fix) or 20% better (something you did well). The averages it was compared with are in the result's `compared_with`.
 
-On the live site the history doesn't last: Render's free plan wipes the disk on every redeploy and whenever the server sleeps. Signed out, you still get the tips but nothing is saved. `/climbs` and `/grades` show only your own climbs and need you to be signed in; climbs saved before accounts existed belong to nobody and stay hidden.
+On the live site, accounts and climbs are kept in a hosted Postgres database (set as `DATABASE_URL` on Render), so they last through redeploys. Signed out, you still get the tips but nothing is saved. `/climbs` and `/grades` show only your own climbs and need you to be signed in; climbs saved before accounts existed belong to nobody and stay hidden.
 
 ### Accounts
 
