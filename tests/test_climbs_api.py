@@ -79,7 +79,7 @@ def test_a_failed_analysis_is_not_saved(monkeypatch):
 def test_tips_still_arrive_when_saving_fails(monkeypatch, tmp_path):
     # A file where the data folder should be, so the folder can't be made.
     (tmp_path / "blocked").write_text("")
-    monkeypatch.setattr(backend.main, "CLIMBS_DB", tmp_path / "blocked" / "climbs.db")
+    monkeypatch.setattr(backend.main, "DATABASE_URL", f"sqlite:///{tmp_path / 'blocked' / 'climbs.db'}")
 
     job = analyze(monkeypatch)
 

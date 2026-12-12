@@ -12,6 +12,9 @@ uvicorn==0.55.0
 python-multipart==0.0.34
 # Imported directly for /analyze-poses (FastAPI installs it too); pinned so they stay in step.
 pydantic==2.14.4
+# Saved climbs: SQLAlchemy speaks to SQLite (local) and Postgres (live, through psycopg).
+sqlalchemy==2.1.10
+psycopg[binary]==3.3.10
 
 # Tests
 pytest==9.2.0

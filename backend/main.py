@@ -41,10 +41,10 @@ MAX_POSES_BYTES = 25 * 1024 * 1024  # 9000 frames of landmarks is about 20 MB of
 # one small CPU and 512 MB of memory: a few videos analyzed at once would use it all up.
 MAX_RUNNING_JOBS = 2
 MAX_HOLDS = 500  # a whole bouldering wall has a few hundred; every hold is checked every frame
-# Where analyzed climbs are saved (see backend/climbs.py). data/ is git-ignored. On
-# Render's free plan the disk is wiped on every redeploy and sleep, so the live
-# site's history doesn't last; on your own computer it does.
-CLIMBS_DB = Path(os.environ.get("CLIMBS_DB", Path(__file__).resolve().parent.parent / "data" / "climbs.db"))
+# The database for saved climbs (see backend/db.py): DATABASE_URL on the live site,
+# otherwise a SQLite file in data/, which git ignores. Never log it: it can hold a password.
+DATABASE_URL = os.environ.get("DATABASE_URL") or \
+    f"sqlite:///{Path(__file__).resolve().parent.parent / 'data' / 'climbs.db'}"
 
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
@@ -232,14 +232,14 @@ async def analyze_poses(request: Request):
 def climbs():
     """Every climb analyzed through /analyze, newest first, each with its grade, when it
     was analyzed (UTC) and its result. Without accounts yet, this is everyone's climbs."""
-    return list_climbs(CLIMBS_DB)
+    return list_climbs(DATABASE_URL)
 
 
 @app.get("/grades")
 def grades():
     """Saved climbs compared by grade, easiest first: how many climbs and the average
     duration, speed, path efficiency, time paused and straight-arm share at each."""
-    return compare_grades(list_climbs(CLIMBS_DB))
+    return compare_grades(list_climbs(DATABASE_URL))
 
 
 @app.get("/jobs/{job_id}")
@@ -280,10 +280,9 @@ def _save(result, grade, filename):
     """Save a finished analysis and return its climb id, or None if saving failed:
     the climber still gets their tips even when the history can't be written."""
     try:
-        CLIMBS_DB.parent.mkdir(parents=True, exist_ok=True)
-        return save_climb(CLIMBS_DB, result, grade=grade, filename=filename)
+        return save_climb(DATABASE_URL, result, grade=grade, filename=filename)
     except Exception:
-        logger.exception("Couldn't save the climb to %s", CLIMBS_DB)
+        logger.exception("Couldn't save the climb")
         return None
 
 
@@ -294,9 +293,9 @@ def _usual_at(grade):
     if grade is None:
         return None
     try:
-        rows = compare_grades(list_climbs(CLIMBS_DB))
+        rows = compare_grades(list_climbs(DATABASE_URL))
     except Exception:
-        logger.exception("Couldn't read the climbs in %s", CLIMBS_DB)
+        logger.exception("Couldn't read the saved climbs")
         return None
     return next((row for row in rows if row["grade"] == grade), None)
 

@@ -71,7 +71,7 @@ The result then has a `route` with every hand and foot `move` (which hold, when,
 
 ### Saved climbs
 
-Every finished `/analyze` job is saved in `data/climbs.db`, a SQLite file (set `CLIMBS_DB` to keep it somewhere else). Add the climb's grade on the V scale to the upload to save it too, and `GET /climbs` lists every saved climb, newest first, with its grade, when it was analyzed (UTC) and its result (without the landmarks). The finished job's `result` has the `climb_id` it was saved as.
+Every finished `/analyze` job is saved in a database: by default `data/climbs.db`, a SQLite file, or the Postgres database that `DATABASE_URL` names (for example `postgresql://user:password@host/dbname`). Add the climb's grade on the V scale to the upload to save it too, and `GET /climbs` lists every saved climb, newest first, with its grade, when it was analyzed (UTC) and its result (without the landmarks). The finished job's `result` has the `climb_id` it was saved as.
 
 ```bash
 curl -F video=@climb.mov -F grade=V4 http://127.0.0.1:8000/analyze
@@ -97,6 +97,8 @@ Tests cover the backend, the pose data format and the overlay drawing, using fak
 ```bash
 .venv/bin/python -m pytest
 ```
+
+They use a throwaway SQLite file. To run the database tests on Postgres too (CI does), point `TEST_DATABASE_URL` at an empty database: the tests delete everything in it.
 
 ## Tested environment
 

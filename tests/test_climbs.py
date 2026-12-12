@@ -37,12 +37,12 @@ def test_anything_off_the_v_scale_is_refused(text):
         parse_grade(text)
 
 
-def test_a_new_file_has_no_climbs(tmp_path):
-    assert list_climbs(tmp_path / "climbs.db") == []
+def test_a_new_file_has_no_climbs(database_url):
+    assert list_climbs(database_url) == []
 
 
-def test_a_saved_climb_comes_back(tmp_path):
-    db = tmp_path / "climbs.db"
+def test_a_saved_climb_comes_back(database_url):
+    db = database_url
 
     climb_id = save_climb(db, RESULT, grade="V4", filename="climb.mov", analyzed_at=at(10))
 
@@ -55,8 +55,8 @@ def test_a_saved_climb_comes_back(tmp_path):
     }]
 
 
-def test_climbs_are_listed_newest_first(tmp_path):
-    db = tmp_path / "climbs.db"
+def test_climbs_are_listed_newest_first(database_url):
+    db = database_url
     save_climb(db, RESULT, grade="V3", analyzed_at=at(9))
     save_climb(db, RESULT, grade="V5", analyzed_at=at(11))
     save_climb(db, RESULT, grade="V4", analyzed_at=at(10))
@@ -64,8 +64,8 @@ def test_climbs_are_listed_newest_first(tmp_path):
     assert [climb["grade"] for climb in list_climbs(db)] == ["V5", "V4", "V3"]
 
 
-def test_the_grade_can_be_left_out(tmp_path):
-    db = tmp_path / "climbs.db"
+def test_the_grade_can_be_left_out(database_url):
+    db = database_url
     save_climb(db, RESULT)
 
     [climb] = list_climbs(db)
@@ -73,8 +73,8 @@ def test_the_grade_can_be_left_out(tmp_path):
     assert climb["analyzed_at"].endswith("+00:00")  # saved now, in UTC
 
 
-def test_landmarks_are_not_saved(tmp_path):
-    db = tmp_path / "climbs.db"
+def test_landmarks_are_not_saved(database_url):
+    db = database_url
     save_climb(db, {**RESULT, "poses": [{"index": 0, "t_ms": 0, "landmarks": None}]})
 
     [climb] = list_climbs(db)
@@ -82,8 +82,8 @@ def test_landmarks_are_not_saved(tmp_path):
     assert climb["result"] == RESULT
 
 
-def test_climbs_survive_reopening_the_file(tmp_path):
-    db = tmp_path / "climbs.db"
+def test_climbs_survive_reopening_the_file(database_url):
+    db = database_url
     save_climb(db, RESULT, grade="V2")
 
     # Each call opens the file afresh, as a restarted server would.
