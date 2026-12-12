@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
 from backend import accounts
+from backend.db import kind_of
 from backend.climbs import compare_grades, list_climbs, parse_grade, save_climb
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
@@ -167,7 +168,9 @@ def signin_page():
 
 @app.get("/healthz")
 def health():
-    return {"status": "ok"}
+    """The server is up, and which database it saves to: "sqlite" (wiped on Render's free
+    plan) or "postgresql" (DATABASE_URL is set). Never the address, which holds a password."""
+    return {"status": "ok", "database": kind_of(DATABASE_URL)}
 
 
 @app.post("/analyze", status_code=202)

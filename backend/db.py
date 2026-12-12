@@ -29,6 +29,12 @@ def _normalize(url):
     return url
 
 
+def kind_of(url):
+    """Which database a URL names, as "sqlite" or "postgresql": safe to show anyone,
+    unlike the URL itself, which can hold a password. Doesn't connect."""
+    return make_url(_normalize(url)).get_backend_name()
+
+
 def engine_for(url):
     """The engine (a pool of connections) for a database URL, made once per URL. The
     first time, it creates any missing tables and, for SQLite, the file's folder."""

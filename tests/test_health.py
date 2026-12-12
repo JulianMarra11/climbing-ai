@@ -1,10 +1,12 @@
 from fastapi.testclient import TestClient
+
+import backend.main
 from backend.main import app
 
 def test_health():
     response = TestClient(app).get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] == "ok"
 
 def test_upload_page():
     response = TestClient(app).get("/")
@@ -70,3 +72,16 @@ def test_upload_page_says_signed_out_climbs_are_not_saved():
 
     assert "to save this climb to your history." in page
     assert ".signed-in #save-note { display: none; }" in page  # hidden once signed in
+
+
+def test_health_names_the_database_but_never_its_address(monkeypatch):
+    client = TestClient(app)
+    monkeypatch.setattr(backend.main, "DATABASE_URL", "sqlite:///data/climbs.db")
+    assert client.get("/healthz").json() == {"status": "ok", "database": "sqlite"}
+
+    for url in ["postgresql://climber:s3cret-pw@db.example.com/climbs",
+                "postgres://climber:s3cret-pw@db.example.com/climbs"]:  # the form some hosts hand out
+        monkeypatch.setattr(backend.main, "DATABASE_URL", url)
+        response = client.get("/healthz")
+        assert response.json() == {"status": "ok", "database": "postgresql"}
+        assert "s3cret-pw" not in response.text and "example.com" not in response.text
