@@ -80,6 +80,8 @@ curl http://127.0.0.1:8000/climbs
 
 `GET /grades` compares them: for each grade with saved climbs, easiest first, how many there are and the average duration, speed, path efficiency, time paused and straight-arm share (both arms averaged). Climbs without a grade are left out, and a number that couldn't be measured on a climb is skipped rather than counted as zero.
 
+A graded climb is also compared with your earlier climbs at the same grade: once there are at least 3, it gets a tip when its path efficiency or straight-arm share is at least 20% worse than your usual there (something to fix) or 20% better (something you did well). The averages it was compared with are in the result's `compared_with`.
+
 On the live site the history doesn't last: Render's free plan wipes the disk on every redeploy and whenever the server sleeps. There are no accounts yet, so `/climbs` lists everyone's climbs.
 
 If you already have the landmarks (for example from running MediaPipe yourself), skip the video: `POST /analyze-poses` takes JSON in the format `extract_poses` returns, `{"fps", "width", "height", "poses"}`, plus an optional `holds` with the labels file's contents. It answers straight away with the same result as a finished `/analyze` job (no `filename`), because the slow part already happened elsewhere. Every pose needs all 33 landmarks or `null`; up to 9000 frames (10 minutes at 15 fps) and 25 MB.

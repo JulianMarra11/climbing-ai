@@ -301,3 +301,91 @@ def feet_first(summary):
         if len(tips) == FEET_FIRST_MAX_TIPS:
             break
     return tips
+
+
+# Compared with the climber's own earlier climbs at the same grade. The server adds
+# "compared_with" to the summary ({"grade", "climbs", and each number's average at
+# that grade}) when the climb was given a grade; without it these rules say nothing.
+
+GRADE_MIN_CLIMBS = 3       # earlier climbs at the grade before "usual" means anything
+GRADE_DIFFERENCE = 0.2     # at least 20% worse or better than usual to mention it
+
+
+def _against_usual(summary, name, this):
+    """(usual average, earlier climbs, grade, change) when this climb's number is at
+    least GRADE_DIFFERENCE away from the usual at its grade, else None. change is
+    this / usual - 1: negative is worse, positive better (higher is better for both
+    numbers compared)."""
+    usual = summary.get("compared_with") or {}
+    average = usual.get(name)
+    if this is None or average is None or average <= 0 or usual.get("climbs", 0) < GRADE_MIN_CLIMBS:
+        return None
+    # Rounded so exactly 20% counts: 0.4 / 0.5 - 1 is -0.19999999999999996 in floats.
+    change = round(this / average - 1, 3)
+    if abs(change) < GRADE_DIFFERENCE:
+        return None
+    return average, usual["climbs"], usual["grade"], change
+
+
+@rule
+def line_vs_usual(summary):
+    """The hips' line (metrics.path_efficiency) clearly more or less direct than on the
+    climber's usual climbs at this grade."""
+    this = summary.get("metrics", {}).get("path_efficiency")
+    found = _against_usual(summary, "path_efficiency", this)
+    if found is None:
+        return []
+    usual, climbs, grade, change = found
+    evidence = {"path_efficiency": this, "usual": usual, "grade": grade, "climbs": climbs,
+                "threshold": GRADE_DIFFERENCE}
+    if change < 0:
+        return [Tip(
+            "line_vs_usual",
+            f"Your hips took a less direct line than on your usual {grade}: {-change:.0%} less "
+            f"direct than your average over {climbs} climbs. Read the sequence before you "
+            "start, so each move goes straight to the next hold.",
+            None, evidence,
+            title="Less direct line",
+            hint=f"Than your usual {grade}; plan each move")]
+    return [Tip(
+        "line_vs_usual",
+        f"Your hips took a more direct line than on your usual {grade}: {change:.0%} more "
+        f"direct than your average over {climbs} climbs. Whatever you did differently, "
+        "do it again.",
+        None, evidence,
+        title="More direct line",
+        hint=f"Than your usual {grade}: keep it up",
+        kind="good")]
+
+
+@rule
+def arms_vs_usual(summary):
+    """Clearly more or less of the climb on straight arms than on the climber's usual
+    climbs at this grade. Both seen arms averaged, as the grade comparison does."""
+    shares = summary.get("metrics", {}).get("straight_arm_share", {})
+    seen = [shares[side] for side in ("left", "right") if shares.get(side) is not None]
+    this = sum(seen) / len(seen) if seen else None
+    found = _against_usual(summary, "straight_arm_share", this)
+    if found is None:
+        return []
+    usual, climbs, grade, change = found
+    evidence = {"straight_arm_share": round(this, 3), "usual": usual, "grade": grade,
+                "climbs": climbs, "threshold": GRADE_DIFFERENCE}
+    if change < 0:
+        return [Tip(
+            "arms_vs_usual",
+            f"You spent less of the climb on straight arms than on your usual {grade} "
+            f"({this:.0%} against {usual:.0%} over {climbs} climbs). Between moves, hang "
+            "from straight arms and push with your legs.",
+            None, evidence,
+            title="More bent arms",
+            hint=f"Than your usual {grade}; hang straight")]
+    return [Tip(
+        "arms_vs_usual",
+        f"You spent more of the climb on straight arms than on your usual {grade} "
+        f"({this:.0%} against {usual:.0%} over {climbs} climbs). That saves your grip "
+        "for the top.",
+        None, evidence,
+        title="Straighter arms",
+        hint=f"Than your usual {grade}: saves grip",
+        kind="good")]

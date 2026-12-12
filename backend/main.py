@@ -263,7 +263,7 @@ def _run_job(job_id, path, filename, labels, include_poses, grade=None):
     """The slow part, in the background. Always ends the job as done or failed,
     and always deletes the uploaded video."""
     try:
-        result = _analyze_file(path, filename, labels, include_poses)
+        result = _analyze_file(path, filename, labels, include_poses, _usual_at(grade))
         job = {"status": "done", "result": {**result, "climb_id": _save(result, grade, filename)}}
     except JobError as error:
         job = {"status": "failed", "error": str(error)}
@@ -287,22 +287,37 @@ def _save(result, grade, filename):
         return None
 
 
-def _analyze_file(path, filename, labels, include_poses):
+def _usual_at(grade):
+    """The averages of the earlier saved climbs at this grade (a GET /grades row), for
+    the tips that compare a climb with the climber's usual. None without a grade, with
+    no earlier climbs at it, or if the history can't be read."""
+    if grade is None:
+        return None
+    try:
+        rows = compare_grades(list_climbs(CLIMBS_DB))
+    except Exception:
+        logger.exception("Couldn't read the climbs in %s", CLIMBS_DB)
+        return None
+    return next((row for row in rows if row["grade"] == grade), None)
+
+
+def _analyze_file(path, filename, labels, include_poses, usual=None):
     """Pose detection, summary and tips for one saved upload: the /analyze result."""
     try:
         # The same 10-minute limit as /analyze-poses.
         clip = extract_poses(path, target_fps=ANALYSIS_FPS, max_frames=MAX_POSE_FRAMES)
     except VideoError as error:
         raise JobError(str(error)) from error
-    result = {"filename": filename, **_summarize(clip, labels)}
+    result = {"filename": filename, **_summarize(clip, labels, usual)}
     if include_poses:
         result["poses"] = clip["poses"]
     return result
 
 
-def _summarize(clip, labels):
+def _summarize(clip, labels, usual=None):
     """Summary and tips for a clip in extract_poses format, with optional hold
-    labels: the part /analyze and /analyze-poses share."""
+    labels: the part /analyze and /analyze-poses share. usual is the averages of the
+    climber's earlier climbs at this climb's grade, for the tips that compare."""
     poses = clip["poses"]
     result = {
         "frames": len(poses),
@@ -319,6 +334,8 @@ def _summarize(clip, labels):
         except ValueError as error:  # labels from another video, or not a labels file
             raise JobError(str(error)) from error
     result.update(summarize_clip(clip, route_holds))
+    if usual is not None:
+        result["compared_with"] = usual
     result["feedback"] = give_feedback(result)
     return result
 

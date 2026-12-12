@@ -101,3 +101,25 @@ def test_grades_compares_saved_climbs(monkeypatch):
     assert row["climbs"] == 2
     assert set(row) == {"grade", "climbs", "duration_s", "average_speed", "path_efficiency",
                         "time_paused_s", "straight_arm_share"}
+
+
+def test_a_graded_climb_is_compared_with_earlier_climbs_at_its_grade(monkeypatch):
+    # Three earlier V4s with a direct line, then one that wanders.
+    lines = iter([0.8, 0.8, 0.8, 0.4])
+    monkeypatch.setattr(backend.main, "summarize_clip",
+                        lambda clip, holds: {"metrics": {"path_efficiency": next(lines)}})
+    for _ in range(3):
+        analyze(monkeypatch, data={"grade": "V4"})
+
+    job = analyze(monkeypatch, data={"grade": "V4"})
+
+    usual = job["result"]["compared_with"]
+    assert (usual["grade"], usual["climbs"], usual["path_efficiency"]) == ("V4", 3, 0.8)  # not counting itself
+    assert "line_vs_usual" in [tip["rule"] for tip in job["result"]["feedback"]]
+
+
+def test_climbs_at_other_grades_or_without_one_are_not_compared(monkeypatch):
+    analyze(monkeypatch, data={"grade": "V2"})
+
+    assert "compared_with" not in analyze(monkeypatch, data={"grade": "V5"})["result"]
+    assert "compared_with" not in analyze(monkeypatch)["result"]

@@ -1,7 +1,8 @@
 import climbing.feedback
 from climbing.feedback import (
-    Tip, balanced, barn_door, bent_arms, big_reach, efficient_line, feet_first, give_feedback,
-    long_pause, rule, smooth_climbing, straight_arms, wasted_movement)
+    Tip, arms_vs_usual, balanced, barn_door, bent_arms, big_reach, efficient_line, feet_first,
+    give_feedback, line_vs_usual, long_pause, rule, smooth_climbing, straight_arms,
+    wasted_movement)
 
 
 def says(*tips):
@@ -271,6 +272,7 @@ BAD_CLIMB = {
               "off_balance": [{"start_s": 2.0, "end_s": 3.5, "side": "right", "max_offset": 0.2}],
               "moves": [{"limb": "right_hand", "hold": 1, "from_hold": 0, "start_s": 4.0,
                          "end_s": 5.0, "reach": 0.99}]},
+    "compared_with": {"grade": "V4", "climbs": 3, "path_efficiency": 0.5, "straight_arm_share": 0.5},
 }
 GOOD_CLIMB = {
     "metrics": {"duration_s": 20.0, "pauses": [{"start_s": 1.0, "end_s": 2.0}],
@@ -280,6 +282,7 @@ GOOD_CLIMB = {
                          "end_s": 3.5, "reach": 0.3},
                         {"limb": "right_hand", "hold": 3, "from_hold": 1, "start_s": 4.0,
                          "end_s": 4.6, "reach": 0.4}]},
+    "compared_with": {"grade": "V4", "climbs": 3, "path_efficiency": 0.5, "straight_arm_share": 0.5},
 }
 
 
@@ -356,3 +359,60 @@ def test_feet_first_praises_only_a_few_moments():
     reaches = [("right_hand", t + 1.5, 0.3) for t in range(0, 20, 2)]
 
     assert len(feet_first(moves(*steps, *reaches))) == 3
+
+
+# Compared with the climber's usual at the grade
+
+def against_usual(climbs=3, line=0.5, arms=0.5, **metrics):
+    """A summary with these metrics, compared with earlier climbs averaging line and arms."""
+    return {"metrics": metrics,
+            "compared_with": {"grade": "V4", "climbs": climbs, "path_efficiency": line,
+                              "straight_arm_share": arms}}
+
+
+def test_a_clearly_less_direct_line_than_usual_is_a_fix():
+    [tip] = line_vs_usual(against_usual(path_efficiency=0.3))
+
+    assert tip.kind == "fix"
+    assert "usual V4" in tip.message
+    assert "40% less direct" in tip.message  # 0.3 against 0.5
+    assert "over 3 climbs" in tip.message
+    assert tip.title == "Less direct line"
+    assert tip.evidence["usual"] == 0.5
+
+
+def test_a_clearly_more_direct_line_than_usual_is_praised():
+    [tip] = line_vs_usual(against_usual(path_efficiency=0.7))
+
+    assert tip.kind == "good"
+    assert "40% more direct" in tip.message
+
+
+def test_less_than_20_percent_either_way_says_nothing():
+    assert line_vs_usual(against_usual(path_efficiency=0.41)) == []  # 18% less
+    assert line_vs_usual(against_usual(path_efficiency=0.59)) == []  # 18% more
+    assert line_vs_usual(against_usual(path_efficiency=0.4))         # exactly 20%: said
+
+
+def test_fewer_than_3_earlier_climbs_say_nothing():
+    assert line_vs_usual(against_usual(climbs=2, path_efficiency=0.1)) == []
+    assert arms_vs_usual(against_usual(climbs=2, straight_arm_share={"left": 0.1, "right": 0.1})) == []
+
+
+def test_nothing_to_compare_says_nothing():
+    assert line_vs_usual({"metrics": {"path_efficiency": 0.1}}) == []        # no grade given
+    assert line_vs_usual(against_usual(line=None, path_efficiency=0.1)) == []  # never measured before
+    assert line_vs_usual(against_usual(line=0, path_efficiency=0.1)) == []     # can't divide by 0
+    assert line_vs_usual(against_usual(path_efficiency=None)) == []            # not measured now
+
+
+def test_straight_arms_compares_the_average_of_the_seen_arms():
+    [tip] = arms_vs_usual(against_usual(straight_arm_share={"left": 0.3, "right": 0.5}))
+    assert tip.kind == "fix"  # 40% on average, 20% below the usual 50%
+    assert "40% against 50%" in tip.message
+
+    [tip] = arms_vs_usual(against_usual(straight_arm_share={"left": None, "right": 0.7}))
+    assert tip.kind == "good"  # an unseen arm doesn't count
+    assert tip.title == "Straighter arms"
+
+    assert arms_vs_usual(against_usual(straight_arm_share={"left": None, "right": None})) == []
