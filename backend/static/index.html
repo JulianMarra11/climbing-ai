@@ -9,6 +9,12 @@
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
   header { display: flex; justify-content: space-between; align-items: baseline; }
   header a { color: var(--accent); }
+  nav { display: flex; gap: 0.75rem; }
+  nav a, nav button { color: var(--accent); font: inherit; background: none; border: 0; padding: 0;
+                      text-decoration: underline; cursor: pointer; }
+  .signed-in #save-note { display: none; }
+  #save-note { margin: -0.5rem 0 0; opacity: 0.75; font-size: 0.9rem; }
+  #save-note a { color: var(--accent); }
   h1 { margin-bottom: 0.25rem; }
   .lead { margin-top: 0; opacity: 0.75; }
   form { display: grid; gap: 1rem; margin: 1.5rem 0; }
@@ -29,7 +35,10 @@
 </style>
 </head>
 <body>
-<header><h1>Climbing AI</h1><a href="/history">History</a></header>
+<header><h1>Climbing AI</h1>
+  <nav><a href="/history">History</a> <a href="/signin" id="account-link">Sign in</a>
+  <button type="button" id="sign-out" hidden>Sign out</button></nav>
+</header>
 <p class="lead">Upload a video of a climb filmed from a still camera to get coaching tips.</p>
 
 <form id="upload">
@@ -64,6 +73,7 @@
   </label>
   <button type="submit">Analyze</button>
 </form>
+<p id="save-note"><a href="/signin">Sign in</a> to save this climb to your history.</p>
 
 <p id="status" role="status"></p>
 <section id="results" hidden>
@@ -77,6 +87,20 @@
 const form = document.getElementById("upload");
 const status = document.getElementById("status");
 const results = document.getElementById("results");
+
+// Who's signed in decides the header link (and on the upload page, the note).
+const accountLink = document.getElementById("account-link");
+const signOut = document.getElementById("sign-out");
+fetch("/me").then((response) => {
+  const signedIn = response.ok;
+  accountLink.hidden = signedIn;
+  signOut.hidden = !signedIn;
+  document.body.classList.toggle("signed-in", signedIn);
+}).catch(() => {});
+signOut.addEventListener("click", async () => {
+  await fetch("/signout", { method: "POST" });
+  location.reload();
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();  // send it with fetch instead of leaving the page

@@ -9,6 +9,10 @@
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
   header { display: flex; justify-content: space-between; align-items: baseline; }
   header a { color: var(--accent); }
+  nav { display: flex; gap: 0.75rem; }
+  nav a, nav button { color: var(--accent); font: inherit; background: none; border: 0; padding: 0;
+                      text-decoration: underline; cursor: pointer; }
+  #status a { color: var(--accent); }
   h1 { margin-bottom: 0.25rem; }
   .note { margin-top: 0; opacity: 0.6; font-size: 0.9rem; }
   .error { color: #c0392b; }
@@ -33,7 +37,10 @@
 </style>
 </head>
 <body>
-<header><h1>Your climbs</h1><a href="/">Analyze a climb</a></header>
+<header><h1>Your climbs</h1>
+  <nav><a href="/">Analyze a climb</a> <a href="/signin" id="account-link">Sign in</a>
+  <button type="button" id="sign-out" hidden>Sign out</button></nav>
+</header>
 <p class="note">Saved on the server; the free hosting clears it now and then.</p>
 
 <section id="by-grade" hidden>
@@ -53,6 +60,20 @@ const status = document.getElementById("status");
 const list = document.getElementById("climbs");
 const byGrade = document.getElementById("by-grade");
 
+// Who's signed in decides the header link (and on the upload page, the note).
+const accountLink = document.getElementById("account-link");
+const signOut = document.getElementById("sign-out");
+fetch("/me").then((response) => {
+  const signedIn = response.ok;
+  accountLink.hidden = signedIn;
+  signOut.hidden = !signedIn;
+  document.body.classList.toggle("signed-in", signedIn);
+}).catch(() => {});
+signOut.addEventListener("click", async () => {
+  await fetch("/signout", { method: "POST" });
+  location.reload();
+});
+
 load();
 
 async function load() {
@@ -64,6 +85,12 @@ async function load() {
     document.getElementById("grades").replaceChildren(...grades.map(gradeRow));
     byGrade.hidden = !grades.length;  // nothing to compare until a climb has a grade
   } catch (error) {
+    if (error.signIn) {
+      // Not an error, just signed out: "Sign in to see your climbs." with a link.
+      status.replaceChildren(cell("a", "", "Sign in"), " ", error.message);
+      status.firstChild.href = "/signin";
+      return;
+    }
     status.className = "error";
     status.textContent = error.message;
   }
@@ -71,7 +98,7 @@ async function load() {
 
 async function getJSON(url) {
   const response = await fetch(url);
-  if (response.status === 401) throw new Error("Sign in to see your climbs.");
+  if (response.status === 401) throw Object.assign(new Error("to see your climbs."), { signIn: true });
   if (!response.ok) throw new Error(`Couldn't load your climbs (${response.status}).`);
   return response.json();
 }

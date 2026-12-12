@@ -32,6 +32,7 @@ CHUNK_BYTES = 1024 * 1024  # copy the upload 1 MB at a time
 MAX_LABELS_BYTES = 1024 * 1024  # a labels file with hundreds of holds is still only a few KB
 UPLOAD_PAGE = Path(__file__).parent / "static" / "index.html"
 HISTORY_PAGE = Path(__file__).parent / "static" / "history.html"
+SIGNIN_PAGE = Path(__file__).parent / "static" / "signin.html"
 MAX_JOBS = 100  # finished results kept in memory; the oldest are forgotten first
 # Pose detection is most of the work, so analyze 15 frames a second instead of
 # every frame (30 or 60 on phones): about twice as fast, and on a real clip it
@@ -118,7 +119,7 @@ def _page_csp(page):
 
 
 UPLOAD_PAGE_CSP = _page_csp(UPLOAD_PAGE)
-PAGE_CSPS = {"/": UPLOAD_PAGE_CSP, "/history": _page_csp(HISTORY_PAGE)}
+PAGE_CSPS = {"/": UPLOAD_PAGE_CSP, "/history": _page_csp(HISTORY_PAGE), "/signin": _page_csp(SIGNIN_PAGE)}
 # JSON answers never need to load anything.
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 SECURITY_HEADERS = {
@@ -156,6 +157,12 @@ def upload_page():
 def history_page():
     """Saved climbs, newest first: a page that reads GET /climbs."""
     return FileResponse(HISTORY_PAGE)
+
+
+@app.get("/signin", include_in_schema=False)
+def signin_page():
+    """Sign in or create an account: a page that sends to POST /signin or /signup."""
+    return FileResponse(SIGNIN_PAGE)
 
 
 @app.get("/healthz")

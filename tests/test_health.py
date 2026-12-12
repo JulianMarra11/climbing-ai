@@ -41,3 +41,32 @@ def test_history_page_compares_grades():
     assert 'getJSON("/grades")' in page
     assert "<th>Grade</th><th>Climbs</th><th>Time paused</th><th>Duration</th>" in page
     assert '<section id="by-grade" hidden>' in page  # shown only once a climb has a grade
+
+def test_sign_in_page_has_both_tabs():
+    response = TestClient(app).get("/signin")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    page = response.text
+    assert ">Sign in</button>" in page and ">Create account</button>" in page
+    assert '"/signup" : "/signin"' in page          # each tab posts to its own address
+    assert 'autocomplete="current-password"' in page  # password managers fill it in
+    assert '"new-password"' in page                   # and offer a new one on Create account
+    assert 'location.href = "/"' in page              # back to the upload page afterwards
+
+
+def test_pages_link_to_signing_in_and_out():
+    client = TestClient(app)
+    for path in ["/", "/history"]:
+        page = client.get(path).text
+        assert 'href="/signin" id="account-link"' in page, path
+        assert '<button type="button" id="sign-out" hidden>Sign out</button>' in page, path
+        assert 'fetch("/me")' in page, path
+        assert 'fetch("/signout", { method: "POST" })' in page, path
+
+
+def test_upload_page_says_signed_out_climbs_are_not_saved():
+    page = TestClient(app).get("/").text
+
+    assert "to save this climb to your history." in page
+    assert ".signed-in #save-note { display: none; }" in page  # hidden once signed in

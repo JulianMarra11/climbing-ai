@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Climbing AI</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f8f5b; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; }
+  header a { color: var(--accent); }
+  h1 { margin-bottom: 0.25rem; }
+  [role="tablist"] { display: flex; gap: 1.5rem; margin: 1.5rem 0 0; }
+  [role="tab"] { font: inherit; padding: 0.25rem 0; border: 0; background: none; color: inherit;
+                 opacity: 0.6; cursor: pointer; border-bottom: 2px solid transparent; }
+  [role="tab"][aria-selected="true"] { opacity: 1; font-weight: 600; border-bottom-color: var(--accent); }
+  form { display: grid; gap: 1rem; margin: 1.5rem 0; max-width: 20rem; }
+  label { display: grid; gap: 0.25rem; font-weight: 600; }
+  label small { font-weight: 400; opacity: 0.75; }
+  input { font: inherit; padding: 0.4rem; }
+  button[type="submit"] { justify-self: start; padding: 0.6rem 1.4rem; font: inherit; border: 0;
+                          border-radius: 6px; background: var(--accent); color: white; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  #status { min-height: 1.5rem; }
+  .error { color: #c0392b; }
+</style>
+</head>
+<body>
+<header><h1>Climbing AI</h1><a href="/">Analyze a climb</a></header>
+
+<div role="tablist">
+  <button type="button" role="tab" id="signin-tab" aria-selected="true">Sign in</button>
+  <button type="button" role="tab" id="signup-tab" aria-selected="false">Create account</button>
+</div>
+
+<form id="account">
+  <label>Username
+    <input name="username" autocomplete="username" required minlength="3" maxlength="30"
+           pattern="[A-Za-z0-9_\-]+" autocapitalize="none" spellcheck="false">
+  </label>
+  <label>Password <small id="password-rule" hidden>(8 to 128 characters)</small>
+    <input name="password" type="password" autocomplete="current-password" required maxlength="128">
+  </label>
+  <button type="submit">Sign in</button>
+</form>
+<p id="status" role="status"></p>
+
+<script>
+const form = document.getElementById("account");
+const status = document.getElementById("status");
+const tabs = { signin: document.getElementById("signin-tab"), signup: document.getElementById("signup-tab") };
+let mode = "signin";
+
+for (const [name, tab] of Object.entries(tabs)) tab.addEventListener("click", () => choose(name));
+
+function choose(name) {
+  // The same fields for both; only the wording, the rules shown and the address change.
+  mode = name;
+  for (const [other, tab] of Object.entries(tabs)) tab.setAttribute("aria-selected", other === name);
+  const creating = name === "signup";
+  form.querySelector('button[type="submit"]').textContent = creating ? "Create account" : "Sign in";
+  document.getElementById("password-rule").hidden = !creating;
+  const password = form.elements.password;
+  password.minLength = creating ? 8 : 0;
+  // Tells password managers to offer a new password here, or fill in the saved one.
+  password.autocomplete = creating ? "new-password" : "current-password";
+  status.textContent = "";
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();  // send it with fetch instead of leaving the page
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  status.className = "";
+  status.textContent = "";
+  try {
+    const response = await fetch(mode === "signup" ? "/signup" : "/signin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: form.elements.username.value, password: form.elements.password.value }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Check the username and password.");
+    location.href = "/";  // signed in: the cookie is set, back to the upload page
+  } catch (error) {
+    status.className = "error";
+    status.textContent = error.message;
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
