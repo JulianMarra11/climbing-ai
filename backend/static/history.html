@@ -24,11 +24,26 @@
   ol { padding-left: 1.25rem; margin-top: 0; }
   li { margin-bottom: 0.75rem; }
   .when { font-weight: 600; }
+  h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
+  th, td { text-align: left; padding: 0.4rem 0.5rem 0.4rem 0; }
+  th { font-weight: 400; opacity: 0.6; font-size: 0.9rem; }
+  td:first-child { font-weight: 600; }
+  tbody tr { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
 </style>
 </head>
 <body>
 <header><h1>Your climbs</h1><a href="/">Analyze a climb</a></header>
 <p class="note">Saved on the server; the free hosting clears it now and then.</p>
+
+<section id="by-grade" hidden>
+  <h2>By grade</h2>
+  <table>
+    <thead><tr><th>Grade</th><th>Climbs</th><th>Time paused</th><th>Duration</th></tr></thead>
+    <tbody id="grades"></tbody>
+  </table>
+  <h2>Every climb</h2>
+</section>
 
 <p id="status" role="status">Loading…</p>
 <div id="climbs"></div>
@@ -36,20 +51,41 @@
 <script>
 const status = document.getElementById("status");
 const list = document.getElementById("climbs");
+const byGrade = document.getElementById("by-grade");
 
 load();
 
 async function load() {
   try {
-    const response = await fetch("/climbs");
-    if (!response.ok) throw new Error(`Couldn't load your climbs (${response.status}).`);
-    const climbs = await response.json();
+    // Both at once: the climbs and their averages per grade.
+    const [climbs, grades] = await Promise.all([getJSON("/climbs"), getJSON("/grades")]);
     status.textContent = climbs.length ? "" : "No climbs yet. Analyze one and it shows up here.";
     list.replaceChildren(...climbs.map(row));
+    document.getElementById("grades").replaceChildren(...grades.map(gradeRow));
+    byGrade.hidden = !grades.length;  // nothing to compare until a climb has a grade
   } catch (error) {
     status.className = "error";
     status.textContent = error.message;
   }
+}
+
+async function getJSON(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Couldn't load your climbs (${response.status}).`);
+  return response.json();
+}
+
+function gradeRow(grade) {
+  // Averages over that grade's climbs; "—" when a number was never measured.
+  const seconds = (value) => value === null ? "—" : `${Math.round(value * 10) / 10} s`;
+  const tr = document.createElement("tr");
+  tr.append(
+    cell("td", "", grade.grade),
+    cell("td", "", String(grade.climbs)),
+    cell("td", "", seconds(grade.time_paused_s)),
+    cell("td", "", seconds(grade.duration_s)),
+  );
+  return tr;
 }
 
 function row(climb) {

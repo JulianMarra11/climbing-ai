@@ -31,6 +31,13 @@ def test_history_page_lists_saved_climbs():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     page = response.text
-    assert 'fetch("/climbs")' in page
+    assert 'getJSON("/climbs")' in page
     assert "clears it now and then" in page  # the note about the free hosting
     assert "innerHTML" not in page.split("<script>")[1].replace("never innerHTML", "")
+
+def test_history_page_compares_grades():
+    page = TestClient(app).get("/history").text
+
+    assert 'getJSON("/grades")' in page
+    assert "<th>Grade</th><th>Climbs</th><th>Time paused</th><th>Duration</th>" in page
+    assert '<section id="by-grade" hidden>' in page  # shown only once a climb has a grade
