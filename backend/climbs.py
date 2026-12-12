@@ -72,3 +72,37 @@ def list_climbs(path):
         }
         for row in rows
     ]
+
+
+# The numbers compared across grades: the ones every climb has, with or without holds.
+COMPARED = ["duration_s", "average_speed", "path_efficiency", "time_paused_s", "straight_arm_share"]
+
+
+def _compared_numbers(result):
+    """The compared numbers of one saved result. Straight arms is the two arms'
+    average; anything missing or unknown is None."""
+    metrics = result.get("metrics") or {}
+    numbers = {name: metrics.get(name) for name in COMPARED}
+    arms = numbers["straight_arm_share"]
+    if isinstance(arms, dict):
+        known = [share for share in arms.values() if share is not None]
+        numbers["straight_arm_share"] = sum(known) / len(known) if known else None
+    return numbers
+
+
+def compare_grades(climbs):
+    """For each grade climbed, easiest first: how many climbs, and the average of
+    each compared number over the climbs where it's known (None if it never is).
+    Climbs without a grade are left out."""
+    by_grade = {}
+    for climb in climbs:
+        if climb["grade"] is not None:
+            by_grade.setdefault(climb["grade"], []).append(_compared_numbers(climb["result"]))
+    rows = []
+    for grade in sorted(by_grade, key=GRADES.index):
+        row = {"grade": grade, "climbs": len(by_grade[grade])}
+        for name in COMPARED:
+            known = [numbers[name] for numbers in by_grade[grade] if numbers[name] is not None]
+            row[name] = round(sum(known) / len(known), 3) if known else None
+        rows.append(row)
+    return rows

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from backend.climbs import list_climbs, parse_grade, save_climb
+from backend.climbs import compare_grades, list_climbs, parse_grade, save_climb
 
 RESULT = {
     "filename": "climb.mov",
@@ -90,3 +90,56 @@ def test_climbs_survive_reopening_the_file(tmp_path):
     assert len(list_climbs(db)) == 1
     save_climb(db, RESULT, grade="V3")
     assert len(list_climbs(db)) == 2
+
+
+def climb(grade, **metrics):
+    """A saved climb as list_climbs returns it, with just the given metrics."""
+    return {"id": 1, "analyzed_at": "2026-12-10T18:00:00+00:00", "grade": grade,
+            "filename": None, "result": {"metrics": metrics, "feedback": []}}
+
+
+def test_no_climbs_means_no_grades():
+    assert compare_grades([]) == []
+
+
+def test_numbers_are_averaged_per_grade_easiest_first():
+    rows = compare_grades([
+        climb("V10", duration_s=90, time_paused_s=30),
+        climb("V4", duration_s=30, time_paused_s=4),
+        climb("V4", duration_s=50, time_paused_s=8),
+    ])
+
+    assert [(row["grade"], row["climbs"]) for row in rows] == [("V4", 2), ("V10", 1)]  # V10 after V4, not before
+    assert rows[0]["duration_s"] == 40
+    assert rows[0]["time_paused_s"] == 6
+    assert rows[1]["duration_s"] == 90
+
+
+def test_climbs_without_a_grade_are_left_out():
+    rows = compare_grades([climb(None, duration_s=10), climb("V2", duration_s=20)])
+
+    assert [row["grade"] for row in rows] == ["V2"]
+    assert rows[0]["duration_s"] == 20
+
+
+def test_unknown_numbers_are_skipped_not_counted_as_zero():
+    rows = compare_grades([climb("V3", path_efficiency=None), climb("V3", path_efficiency=0.5)])
+
+    assert rows[0]["path_efficiency"] == 0.5
+    assert rows[0]["average_speed"] is None  # never known for V3
+
+
+def test_straight_arms_is_the_average_of_both_arms():
+    rows = compare_grades([
+        climb("V5", straight_arm_share={"left": 0.4, "right": 0.2}),
+        climb("V5", straight_arm_share={"left": None, "right": 0.6}),  # one arm unseen
+    ])
+
+    assert rows[0]["straight_arm_share"] == 0.45  # (0.3 + 0.6) / 2
+
+
+def test_averages_are_rounded():
+    rows = compare_grades([climb("V1", average_speed=1), climb("V1", average_speed=1),
+                           climb("V1", average_speed=2)])
+
+    assert rows[0]["average_speed"] == 1.333

@@ -86,3 +86,18 @@ def test_tips_still_arrive_when_saving_fails(monkeypatch, tmp_path):
     assert job["status"] == "done"
     assert "feedback" in job["result"]
     assert job["result"]["climb_id"] is None
+
+
+def test_grades_compares_saved_climbs(monkeypatch):
+    analyze(monkeypatch, data={"grade": "V3"})
+    analyze(monkeypatch, data={"grade": "V3"})
+    analyze(monkeypatch)  # no grade: not compared
+
+    response = client.get("/grades")
+
+    assert response.status_code == 200
+    [row] = response.json()
+    assert row["grade"] == "V3"
+    assert row["climbs"] == 2
+    assert set(row) == {"grade", "climbs", "duration_s", "average_speed", "path_efficiency",
+                        "time_paused_s", "straight_arm_share"}

@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
-from backend.climbs import list_climbs, parse_grade, save_climb
+from backend.climbs import compare_grades, list_climbs, parse_grade, save_climb
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
 from climbing.pose import VideoError, extract_poses
@@ -233,6 +233,13 @@ def climbs():
     """Every climb analyzed through /analyze, newest first, each with its grade, when it
     was analyzed (UTC) and its result. Without accounts yet, this is everyone's climbs."""
     return list_climbs(CLIMBS_DB)
+
+
+@app.get("/grades")
+def grades():
+    """Saved climbs compared by grade, easiest first: how many climbs and the average
+    duration, speed, path efficiency, time paused and straight-arm share at each."""
+    return compare_grades(list_climbs(CLIMBS_DB))
 
 
 @app.get("/jobs/{job_id}")
