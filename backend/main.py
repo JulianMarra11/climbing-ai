@@ -166,7 +166,7 @@ def health():
 @app.post("/analyze", status_code=202)
 def analyze(video: UploadFile, background_tasks: BackgroundTasks,
             holds: UploadFile | None = None, grade: str | None = Form(None),
-            include_poses: bool = False):
+            include_poses: bool = False, session: str | None = Cookie(None)):
     """Upload a climbing video to analyze in the background. Returns a job_id at
     once: poll GET /jobs/{job_id} until its status is "done" (with the result)
     or "failed" (with an error).
@@ -176,8 +176,9 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
     Set include_poses to also get the landmarks of every analyzed frame (a few MB for a
     one-minute clip, which the /docs page struggles to display).
 
-    Give the climb's grade (V0 to V17) to save it with the result: every finished
-    analysis is saved, and GET /climbs lists them."""
+    Signed in, the finished analysis is saved to your history (GET /climbs), with the
+    climb's grade (V0 to V17) if you give one. Signed out, you get the same tips but
+    nothing is saved."""
     suffix = Path(video.filename or "").suffix.lower()
     if suffix not in VIDEO_TYPES:
         raise HTTPException(415, "Upload a video file (.mp4, .mov or .m4v).")
@@ -210,7 +211,10 @@ def analyze(video: UploadFile, background_tasks: BackgroundTasks,
             JOBS.pop(job_id, None)  # give its place back
         raise
     # Runs after the response is sent, so the uploader isn't kept waiting.
-    background_tasks.add_task(_run_job, job_id, path, video.filename, labels, include_poses, grade)
+    # Who's signed in is worked out now: the background job has no request to ask.
+    user = _current_user(session)
+    background_tasks.add_task(_run_job, job_id, path, video.filename, labels, include_poses, grade,
+                              user and user["id"])
     return {"job_id": job_id, "status": "running"}
 
 
@@ -246,17 +250,35 @@ async def analyze_poses(request: Request):
 
 
 @app.get("/climbs")
-def climbs():
-    """Every climb analyzed through /analyze, newest first, each with its grade, when it
-    was analyzed (UTC) and its result. Without accounts yet, this is everyone's climbs."""
-    return list_climbs(DATABASE_URL)
+def climbs(session: str | None = Cookie(None)):
+    """Your saved climbs, newest first, each with its grade, when it was analyzed (UTC)
+    and its result. Needs you to be signed in."""
+    return list_climbs(DATABASE_URL, _require_user(session)["id"])
 
 
 @app.get("/grades")
-def grades():
-    """Saved climbs compared by grade, easiest first: how many climbs and the average
-    duration, speed, path efficiency, time paused and straight-arm share at each."""
-    return compare_grades(list_climbs(DATABASE_URL))
+def grades(session: str | None = Cookie(None)):
+    """Your saved climbs compared by grade, easiest first: how many climbs and the average
+    duration, speed, path efficiency, time paused and straight-arm share at each.
+    Needs you to be signed in."""
+    return compare_grades(list_climbs(DATABASE_URL, _require_user(session)["id"]))
+
+
+def _current_user(session):
+    """{"id", "username"} of whoever the session cookie signs in, or None. If the
+    database can't be reached, nobody: an upload still gets its tips."""
+    try:
+        return accounts.user_for_session(DATABASE_URL, session)
+    except Exception:
+        logger.exception("Couldn't look up the session")
+        return None
+
+
+def _require_user(session):
+    user = _current_user(session)
+    if user is None:
+        raise HTTPException(401, "Sign in to see your climbs.")
+    return user
 
 
 @app.post("/signup", status_code=201)
@@ -350,12 +372,13 @@ def _set_job(job_id, job):
             del JOBS[next(iter(JOBS))]  # dicts keep insertion order, so this is the oldest
 
 
-def _run_job(job_id, path, filename, labels, include_poses, grade=None):
+def _run_job(job_id, path, filename, labels, include_poses, grade=None, user_id=None):
     """The slow part, in the background. Always ends the job as done or failed,
-    and always deletes the uploaded video."""
+    and always deletes the uploaded video. Saved only for a signed-in user_id."""
     try:
-        result = _analyze_file(path, filename, labels, include_poses, _usual_at(grade))
-        job = {"status": "done", "result": {**result, "climb_id": _save(result, grade, filename)}}
+        result = _analyze_file(path, filename, labels, include_poses, _usual_at(grade, user_id))
+        climb_id = _save(result, grade, filename, user_id) if user_id is not None else None
+        job = {"status": "done", "result": {**result, "climb_id": climb_id}}
     except JobError as error:
         job = {"status": "failed", "error": str(error)}
     except Exception:
@@ -367,24 +390,24 @@ def _run_job(job_id, path, filename, labels, include_poses, grade=None):
     _set_job(job_id, job)
 
 
-def _save(result, grade, filename):
-    """Save a finished analysis and return its climb id, or None if saving failed:
-    the climber still gets their tips even when the history can't be written."""
+def _save(result, grade, filename, user_id):
+    """Save a finished analysis as user_id's and return its climb id, or None if saving
+    failed: the climber still gets their tips even when the history can't be written."""
     try:
-        return save_climb(DATABASE_URL, result, grade=grade, filename=filename)
+        return save_climb(DATABASE_URL, result, user_id, grade=grade, filename=filename)
     except Exception:
         logger.exception("Couldn't save the climb")
         return None
 
 
-def _usual_at(grade):
-    """The averages of the earlier saved climbs at this grade (a GET /grades row), for
-    the tips that compare a climb with the climber's usual. None without a grade, with
-    no earlier climbs at it, or if the history can't be read."""
-    if grade is None:
+def _usual_at(grade, user_id):
+    """The averages of user_id's earlier saved climbs at this grade (a GET /grades row),
+    for the tips that compare a climb with the climber's usual. None signed out, without
+    a grade, with no earlier climbs at it, or if the history can't be read."""
+    if grade is None or user_id is None:
         return None
     try:
-        rows = compare_grades(list_climbs(DATABASE_URL))
+        rows = compare_grades(list_climbs(DATABASE_URL, user_id))
     except Exception:
         logger.exception("Couldn't read the saved climbs")
         return None

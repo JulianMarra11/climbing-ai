@@ -71,6 +71,7 @@ async function load() {
 
 async function getJSON(url) {
   const response = await fetch(url);
+  if (response.status === 401) throw new Error("Sign in to see your climbs.");
   if (!response.ok) throw new Error(`Couldn't load your climbs (${response.status}).`);
   return response.json();
 }

@@ -71,22 +71,23 @@ The result then has a `route` with every hand and foot `move` (which hold, when,
 
 ### Saved climbs
 
-Every finished `/analyze` job is saved in a database: by default `data/climbs.db`, a SQLite file, or the Postgres database that `DATABASE_URL` names (for example `postgresql://user:password@host/dbname`). Add the climb's grade on the V scale to the upload to save it too, and `GET /climbs` lists every saved climb, newest first, with its grade, when it was analyzed (UTC) and its result (without the landmarks). The finished job's `result` has the `climb_id` it was saved as.
+When you're signed in (see [Accounts](#accounts)), every finished `/analyze` job is saved to your history in a database: by default `data/climbs.db`, a SQLite file, or the Postgres database that `DATABASE_URL` names (for example `postgresql://user:password@host/dbname`). Add the climb's grade on the V scale to the upload to save it too, and `GET /climbs` lists every saved climb, newest first, with its grade, when it was analyzed (UTC) and its result (without the landmarks). The finished job's `result` has the `climb_id` it was saved as.
 
 ```bash
-curl -F video=@climb.mov -F grade=V4 http://127.0.0.1:8000/analyze
-curl http://127.0.0.1:8000/climbs
+curl -c cookies.txt -H 'Content-Type: application/json' -d '{"username": "you", "password": "your password"}' http://127.0.0.1:8000/signin
+curl -b cookies.txt -F video=@climb.mov -F grade=V4 http://127.0.0.1:8000/analyze
+curl -b cookies.txt http://127.0.0.1:8000/climbs
 ```
 
 `GET /grades` compares them: for each grade with saved climbs, easiest first, how many there are and the average duration, speed, path efficiency, time paused and straight-arm share (both arms averaged). Climbs without a grade are left out, and a number that couldn't be measured on a climb is skipped rather than counted as zero.
 
 A graded climb is also compared with your earlier climbs at the same grade: once there are at least 3, it gets a tip when its path efficiency or straight-arm share is at least 20% worse than your usual there (something to fix) or 20% better (something you did well). The averages it was compared with are in the result's `compared_with`.
 
-On the live site the history doesn't last: Render's free plan wipes the disk on every redeploy and whenever the server sleeps. There are no accounts yet, so `/climbs` lists everyone's climbs.
+On the live site the history doesn't last: Render's free plan wipes the disk on every redeploy and whenever the server sleeps. Signed out, you still get the tips but nothing is saved. `/climbs` and `/grades` show only your own climbs and need you to be signed in; climbs saved before accounts existed belong to nobody and stay hidden.
 
 ### Accounts
 
-`POST /signup` and `POST /signin` take JSON `{"username", "password"}` and sign you in with a cookie; `POST /signout` signs out and `GET /me` says who's signed in. Usernames are 3 to 30 letters, digits, `_` or `-` (not case-sensitive); passwords 8 to 128 characters. Passwords are stored only as argon2 hashes and session tokens only as SHA-256 hashes. After 5 wrong passwords for a username in 15 minutes, signing in to it waits 15 minutes. Saved climbs don't belong to accounts yet.
+`POST /signup` and `POST /signin` take JSON `{"username", "password"}` and sign you in with a cookie; `POST /signout` signs out and `GET /me` says who's signed in. Usernames are 3 to 30 letters, digits, `_` or `-` (not case-sensitive); passwords 8 to 128 characters. Passwords are stored only as argon2 hashes and session tokens only as SHA-256 hashes. After 5 wrong passwords for a username in 15 minutes, signing in to it waits 15 minutes.
 
 If you already have the landmarks (for example from running MediaPipe yourself), skip the video: `POST /analyze-poses` takes JSON in the format `extract_poses` returns, `{"fps", "width", "height", "poses"}`, plus an optional `holds` with the labels file's contents. It answers straight away with the same result as a finished `/analyze` job (no `filename`), because the slow part already happened elsewhere. Every pose needs all 33 landmarks or `null`; up to 9000 frames (10 minutes at 15 fps) and 25 MB.
 

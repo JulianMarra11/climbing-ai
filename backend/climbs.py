@@ -6,9 +6,10 @@ import json
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, Integer, String, Table, Text, insert, select
+from sqlalchemy import Column, ForeignKey, Integer, String, Table, Text, insert, inspect, select, text
 
-from backend.db import engine_for, metadata
+from backend import accounts  # noqa: F401 (defines the users table that climbs point to)
+from backend.db import engine_for, metadata, upgrades
 
 GRADES = [f"V{number}" for number in range(18)]  # V0 to V17
 
@@ -19,7 +20,19 @@ climbs_table = Table(
     Column("grade", String(3)),                         # V0 to V17, or NULL when not given
     Column("filename", Text),
     Column("result", Text, nullable=False),             # the analysis result as JSON, without poses
+    # Whose climb it is. NULL for climbs saved before accounts existed: nobody sees those.
+    Column("user_id", Integer, ForeignKey("users.id"), index=True),
 )
+
+
+def _add_owner_column(engine):
+    """Climbs saved before accounts have no user_id column: add it, empty."""
+    if "user_id" not in {column["name"] for column in inspect(engine).get_columns("climbs")}:
+        with engine.begin() as db:
+            db.execute(text("ALTER TABLE climbs ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+
+
+upgrades.append(_add_owner_column)
 
 
 def parse_grade(text):
@@ -33,8 +46,8 @@ def parse_grade(text):
     return f"V{int(match[1])}"
 
 
-def save_climb(url, result, grade=None, filename=None, analyzed_at=None):
-    """Save one analysis result and return the new climb's id. The landmarks of
+def save_climb(url, result, user_id, grade=None, filename=None, analyzed_at=None):
+    """Save one analysis result as user_id's and return the new climb's id. The landmarks of
     every frame are left out: they're megabytes and the summary already has
     what they showed."""
     analyzed_at = analyzed_at or datetime.now(timezone.utc)
@@ -43,13 +56,17 @@ def save_climb(url, result, grade=None, filename=None, analyzed_at=None):
     with engine_for(url).begin() as db:
         row = db.execute(insert(climbs_table).values(
             analyzed_at=analyzed_at.isoformat(), grade=grade, filename=filename,
-            result=json.dumps(kept)))
+            result=json.dumps(kept), user_id=user_id))
         return row.inserted_primary_key[0]
 
 
-def list_climbs(url):
-    """Every saved climb, newest first."""
-    query = select(climbs_table).order_by(climbs_table.c.analyzed_at.desc(), climbs_table.c.id.desc())
+def list_climbs(url, user_id):
+    """user_id's saved climbs, newest first."""
+    if user_id is None:
+        return []
+    columns = [climbs_table.c[name] for name in ("id", "analyzed_at", "grade", "filename", "result")]
+    query = (select(*columns).where(climbs_table.c.user_id == user_id)
+             .order_by(climbs_table.c.analyzed_at.desc(), climbs_table.c.id.desc()))
     with engine_for(url).connect() as db:
         rows = db.execute(query).mappings().all()  # rows readable by column name
     return [{**row, "result": json.loads(row["result"])} for row in rows]

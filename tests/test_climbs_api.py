@@ -1,5 +1,7 @@
 """Saving climbs from /analyze and listing them with GET /climbs."""
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 import backend.main
 from backend.main import app
@@ -10,6 +12,13 @@ FAKE_CLIP = {"fps": 30.0, "width": 1080, "height": 1920, "poses": [
     {"index": 0, "t_ms": 0, "landmarks": None},
 ]}
 VIDEO = ("climb.mp4", b"fake video", "video/mp4")
+
+
+@pytest.fixture(autouse=True)
+def signed_in():
+    """client is signed in to a fresh account in every test (the database is new each time)."""
+    client.cookies.clear()
+    assert client.post("/signup", json={"username": "julian", "password": "correct horse"}).status_code == 201
 
 
 def analyze(monkeypatch, data=None, params=None):
@@ -76,10 +85,11 @@ def test_a_failed_analysis_is_not_saved(monkeypatch):
     assert client.get("/climbs").json() == []
 
 
-def test_tips_still_arrive_when_saving_fails(monkeypatch, tmp_path):
-    # A file where the data folder should be, so the folder can't be made.
-    (tmp_path / "blocked").write_text("")
-    monkeypatch.setattr(backend.main, "DATABASE_URL", f"sqlite:///{tmp_path / 'blocked' / 'climbs.db'}")
+def test_tips_still_arrive_when_saving_fails(monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(backend.main, "save_climb", broken)
 
     job = analyze(monkeypatch)
 
@@ -123,3 +133,56 @@ def test_climbs_at_other_grades_or_without_one_are_not_compared(monkeypatch):
 
     assert "compared_with" not in analyze(monkeypatch, data={"grade": "V5"})["result"]
     assert "compared_with" not in analyze(monkeypatch)["result"]
+
+
+def test_signed_out_uploads_get_tips_but_are_not_saved(monkeypatch):
+    client.cookies.clear()  # signed out
+
+    job = analyze(monkeypatch, data={"grade": "V4"})
+
+    assert job["status"] == "done"
+    assert "feedback" in job["result"]
+    assert job["result"]["climb_id"] is None
+    assert "compared_with" not in job["result"]
+    client.post("/signin", json={"username": "julian", "password": "correct horse"})
+    assert client.get("/climbs").json() == []  # not even under the account that exists
+
+
+def test_your_history_needs_you_to_be_signed_in():
+    client.cookies.clear()
+
+    for path in ["/climbs", "/grades"]:
+        response = client.get(path)
+        assert response.status_code == 401, path
+        assert response.json()["detail"] == "Sign in to see your climbs."
+
+
+def test_each_climber_sees_and_is_compared_with_only_their_own_climbs(monkeypatch):
+    for _ in range(3):
+        analyze(monkeypatch, data={"grade": "V4"})
+    other = TestClient(app)
+    other.post("/signup", json={"username": "someone", "password": "another one"})
+
+    assert other.get("/climbs").json() == []
+    assert other.get("/grades").json() == []
+    monkeypatch.setattr(backend.main, "extract_poses", lambda path, **options: FAKE_CLIP)
+    job_id = other.post("/analyze", files={"video": VIDEO}, data={"grade": "V4"}).json()["job_id"]
+    assert "compared_with" not in other.get(f"/jobs/{job_id}").json()["result"]  # not julian's V4s
+    assert len(client.get("/climbs").json()) == 3
+
+
+def test_a_history_file_from_before_accounts_still_opens(tmp_path, monkeypatch):
+    # The climbs table as the first version made it: no user_id column.
+    path = tmp_path / "old.db"
+    with create_engine(f"sqlite:///{path}").begin() as db:
+        db.execute(text("CREATE TABLE climbs (id INTEGER PRIMARY KEY, analyzed_at TEXT NOT NULL, "
+                        "grade TEXT, filename TEXT, result TEXT NOT NULL)"))
+        db.execute(text("INSERT INTO climbs (analyzed_at, grade, result) "
+                        "VALUES ('2026-12-01T00:00:00+00:00', 'V3', '{}')"))
+    monkeypatch.setattr(backend.main, "DATABASE_URL", f"sqlite:///{path}")
+    client.cookies.clear()
+    client.post("/signup", json={"username": "julian", "password": "correct horse"})
+
+    assert client.get("/climbs").json() == []  # the old climb has no owner, so it's hidden
+    analyze(monkeypatch, data={"grade": "V5"})
+    assert [climb["grade"] for climb in client.get("/climbs").json()] == ["V5"]

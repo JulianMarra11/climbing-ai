@@ -12,6 +12,9 @@ from pathlib import Path
 from sqlalchemy import MetaData, create_engine, make_url
 
 metadata = MetaData()  # every table registers itself here, so they can be created together
+# Functions that bring an older database up to date, run once per engine after the
+# missing tables are made: create_all adds missing tables but not missing columns.
+upgrades = []
 
 _engines = {}
 _engines_lock = threading.Lock()
@@ -39,5 +42,7 @@ def engine_for(url):
             # databases close idle connections, and the free plan sleeps a lot.
             engine = create_engine(url, pool_pre_ping=True)
             metadata.create_all(engine)
+            for upgrade in upgrades:
+                upgrade(engine)
             _engines[url] = engine
         return _engines[url]
