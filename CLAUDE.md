@@ -15,9 +15,9 @@ python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt   #
 
 ## Layout
 
-- `analyze_climb.py`: pose detection and overlay video. Phase 1 moves the logic into a `climbing/` package and keeps this file as a thin CLI.
+- `climbing/`: the analysis (pose, metrics, holds, moves, balance, feedback rules, replay). `analyze_climb.py` is a thin CLI over it.
 - `hold_labeler.py`: Tkinter tool that saves `<photo>.holds.json` (boxes in full-resolution, upright pixels, plus a hold type).
-- `backend/main.py`: FastAPI app. `tests/`: pytest.
+- `backend/`: FastAPI app (`main.py`), database (`db.py`: SQLite locally, Postgres via `DATABASE_URL`), saved climbs (`climbs.py`), accounts (`accounts.py`), pages (`static/`). `tests/`: pytest.
 
 ## Gotchas
 
