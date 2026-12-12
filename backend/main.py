@@ -5,16 +5,18 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Cookie, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
+from backend import accounts
 from backend.climbs import compare_grades, list_climbs, parse_grade, save_climb
 from climbing.feedback import give_feedback
 from climbing.holds import parse_holds
@@ -46,6 +48,16 @@ MAX_HOLDS = 500  # a whole bouldering wall has a few hundred; every hold is chec
 DATABASE_URL = os.environ.get("DATABASE_URL") or \
     f"sqlite:///{Path(__file__).resolve().parent.parent / 'data' / 'climbs.db'}"
 
+# Sign-in: the cookie holding the session token, and a cap on wrong passwords.
+SESSION_COOKIE = "session"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "testserver"}  # plain http, so no Secure cookie
+MAX_FAILED_SIGNINS = 5
+FAILED_SIGNIN_WINDOW_S = 15 * 60
+MAX_TRACKED_USERNAMES = 10_000  # so made-up usernames can't fill the server's memory
+# username -> times of recent wrong passwords. In memory, so a restart clears it.
+_failed_signins = {}
+_signins_lock = threading.Lock()
+
 # job_id -> {"status": "running"} | {"status": "done", "result": ...} | {"status": "failed", "error": ...}
 # Kept in memory: simple, but a restart forgets every job. The lock is there because
 # background jobs run in other threads while requests read the dict.
@@ -61,6 +73,11 @@ class JobError(Exception):
 # ran the pose model itself can send its results instead of the video. Pydantic
 # checks every field and FastAPI answers 422 with what's wrong. FiniteFloat refuses
 # NaN and infinity, which Python's json module would otherwise let through.
+class Credentials(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=1000)  # the real limit is checked in accounts
+
+
 class LandmarkIn(BaseModel):
     x: FiniteFloat
     y: FiniteFloat
@@ -240,6 +257,80 @@ def grades():
     """Saved climbs compared by grade, easiest first: how many climbs and the average
     duration, speed, path efficiency, time paused and straight-arm share at each."""
     return compare_grades(list_climbs(DATABASE_URL))
+
+
+@app.post("/signup", status_code=201)
+def signup(credentials: Credentials, request: Request, response: Response):
+    """Make an account and sign in to it. Usernames are 3 to 30 letters, digits, _ or -
+    (not case-sensitive); passwords 8 to 128 characters."""
+    try:
+        user_id = accounts.create_user(DATABASE_URL, credentials.username, credentials.password)
+    except accounts.UsernameTaken as error:
+        raise HTTPException(409, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    _sign_in(request, response, user_id)
+    return {"username": accounts.parse_username(credentials.username)}
+
+
+@app.post("/signin")
+def signin(credentials: Credentials, request: Request, response: Response):
+    """Sign in. After 5 wrong passwords for a username in 15 minutes, that username
+    has to wait before trying again."""
+    key = credentials.username.strip().lower()
+    with _signins_lock:
+        recent = [t for t in _failed_signins.get(key, []) if time.monotonic() - t < FAILED_SIGNIN_WINDOW_S]
+        if recent:
+            _failed_signins[key] = recent
+        else:
+            _failed_signins.pop(key, None)
+    if len(recent) >= MAX_FAILED_SIGNINS:
+        raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes.",
+                            headers={"Retry-After": str(FAILED_SIGNIN_WINDOW_S)})
+    user_id = accounts.authenticate(DATABASE_URL, credentials.username, credentials.password)
+    if user_id is None:
+        with _signins_lock:
+            if len(_failed_signins) >= MAX_TRACKED_USERNAMES:
+                for name in [name for name, times in _failed_signins.items()
+                             if time.monotonic() - times[-1] >= FAILED_SIGNIN_WINDOW_S]:
+                    del _failed_signins[name]
+                if len(_failed_signins) >= MAX_TRACKED_USERNAMES:
+                    _failed_signins.clear()  # under attack: forget rather than run out of memory
+            _failed_signins.setdefault(key, []).append(time.monotonic())
+        # The same answer for a wrong username and a wrong password, so this can't be
+        # used to find out which usernames exist.
+        raise HTTPException(401, "Wrong username or password.")
+    with _signins_lock:
+        _failed_signins.pop(key, None)
+    _sign_in(request, response, user_id)
+    return {"username": key}
+
+
+@app.post("/signout")
+def signout(response: Response, session: str | None = Cookie(None)):
+    """Sign out: the session stops working and the cookie is removed."""
+    accounts.end_session(DATABASE_URL, session)
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"signed_in": False}
+
+
+@app.get("/me")
+def me(session: str | None = Cookie(None)):
+    """Who's signed in: {"username"}, or 401 if nobody is."""
+    user = accounts.user_for_session(DATABASE_URL, session)
+    if user is None:
+        raise HTTPException(401, "Not signed in.")
+    return {"username": user["username"]}
+
+
+def _sign_in(request, response, user_id):
+    """Start a session and hand the browser its cookie. HttpOnly: page scripts can't
+    read it. SameSite=Lax: other sites can't make the browser send it with a form
+    post. Secure: only sent over HTTPS, except on your own computer."""
+    response.set_cookie(
+        SESSION_COOKIE, accounts.start_session(DATABASE_URL, user_id),
+        max_age=accounts.SESSION_DAYS * 24 * 3600, path="/", httponly=True, samesite="lax",
+        secure=request.url.hostname not in LOCAL_HOSTS)
 
 
 @app.get("/jobs/{job_id}")

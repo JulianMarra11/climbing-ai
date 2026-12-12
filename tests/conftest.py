@@ -21,3 +21,11 @@ def database_url(tmp_path, monkeypatch):
         url = f"sqlite:///{tmp_path / 'climbs.db'}"
     monkeypatch.setattr(backend.main, "DATABASE_URL", url)
     return url
+
+
+@pytest.fixture(autouse=True)
+def no_failed_signins():
+    """Each test starts with no wrong passwords counted against any username."""
+    backend.main._failed_signins.clear()
+    yield
+    backend.main._failed_signins.clear()
